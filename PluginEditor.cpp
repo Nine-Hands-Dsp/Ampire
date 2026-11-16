@@ -1465,6 +1465,38 @@ void AmpireEditor::setLedGlow (float v)
 }
 void AmpireEditor::askPresetName() { content->askPresetNamePublic(); }
 
+void AmpireEditor::exportPresetFile()
+{
+    const auto name = proc.getPresetName().isNotEmpty() ? proc.getPresetName() : juce::String ("Ampire preset");
+    folderChooser = std::make_unique<juce::FileChooser> ("Export Ampire preset",
+                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (juce::File::createLegalFileName (name) + ".ampire"), "*.ampire");
+    juce::Component::SafePointer<AmpireEditor> sp (this);
+    folderChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+        [sp] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            auto f = fc.getResult();
+            if (f == juce::File()) return;
+            if (! f.hasFileExtension ("ampire")) f = f.withFileExtension ("ampire");
+            sp->content->showStatus (sp->proc.exportPreset (f) ? "Preset exported: " + f.getFileName() : juce::String ("Export failed"));
+        });
+}
+
+void AmpireEditor::importPresetFile()
+{
+    folderChooser = std::make_unique<juce::FileChooser> ("Import Ampire preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.ampire");
+    juce::Component::SafePointer<AmpireEditor> sp (this);
+    folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [sp] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto f = fc.getResult();
+            if (! f.existsAsFile()) return;
+            sp->content->showStatus (sp->proc.importPreset (f) ? "Preset imported: " + sp->proc.getPresetName() : juce::String ("Not an Ampire preset"));
+            sp->content->repaint();
+        });
+}
+
 void AmpireEditor::openColourPicker (juce::Component* near, int which)
 {
     const float s = (float) getWidth() / (float) kWin;
@@ -1670,7 +1702,7 @@ static void addSizeItems (juce::PopupMenu& m, juce::Component& c)
         defSizes.addItem (NineHandsWindow::idDefault + i, names[i], true, i == def);
     }
     m.addSeparator();
-    m.addSubMenu ("Default size (new windows)", defSizes);
+    m.addSubMenu ("Default size", defSizes);
 }
 
 static bool handleSizeChoice (int r, juce::Component* c)
@@ -1690,14 +1722,15 @@ static void addMidiItems (juce::PopupMenu& midi, AmpireProcessor& p)
 {
     auto assign = [&p] (int i) { const auto a = p.learnAssignText (i); return a == "none" ? juce::String ("not assigned") : a; };
     midi.addSectionHeader ("MIDI Learn");
-    for (int i = 0; i < AmpireProcessor::numLearn; ++i)
-        midi.addItem (1000 + i, juce::String ("Learn: ") + AmpireProcessor::learnDef (i).name + "  (" + assign (i) + ")", true, p.learnTarget.load() == i);
+    for (int k = 0; k < AmpireProcessor::numLearn; ++k)
+    {
+        const int i = k == AmpireProcessor::numLearn - 1 ? 6 : (k >= 6 ? k + 1 : k);       // Power en dernier
+        NineHandsMenu::addItem (midi, 1000 + i, juce::String ("Learn: ") + AmpireProcessor::learnDef (i).name + " (" + assign (i) + ")",
+                                i == 6 ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, p.learnTarget.load() == i);
+    }
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", p.learnTarget.load() >= 0);
     midi.addItem (1201, "Clear all MIDI assignments");
-    midi.addSeparator();
-    midi.addItem (1203, "MIDI footswitch latching (127 = on / 0 = off)", true, ! p.toggleMomentary.load());
-    midi.addItem (1202, "MIDI footswitch momentary (toggle each press)", true, p.toggleMomentary.load());
 }
 
 static bool handleLearnChoice (int r, AmpireProcessor* p)
@@ -1762,10 +1795,13 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
         loadM.addSeparator();
         if (names.isEmpty()) loadM.addItem (899, "No preset saved yet", false);
         for (int i = 0; i < juce::jmin (names.size(), 99); ++i) loadM.addItem (900 + i, names[i], true, names[i] == cur);
+        loadM.addSeparator();
+        NineHandsMenu::addItem (loadM, 806, "Import preset from file...", NineHandsMenu::icoLoad);
         saveM.addItem (801, "Save preset as...");
-        saveM.addItem (802, "Save \"" + cur + "\"" + (p->isPresetDirty() ? "  *" : ""), cur.isNotEmpty());
-        saveM.addItem (803, "Delete \"" + cur + "\"", cur.isNotEmpty());
+        saveM.addItem (802, cur.isNotEmpty() ? "Save \"" + cur + "\"" + (p->isPresetDirty() ? "  *" : "") : juce::String ("Save preset"), cur.isNotEmpty());
+        NineHandsMenu::addItem (saveM, 803, cur.isNotEmpty() ? "Delete \"" + cur + "\"" : juce::String ("Delete preset"), NineHandsMenu::icoClear, cur.isNotEmpty());
         saveM.addSeparator();
+        saveM.addItem (805, "Export preset to file...");
         saveM.addItem (804, "Open presets folder");
         m.addSubMenu ("Load user preset", loadM);
         m.addSubMenu ("Save user preset", saveM);
@@ -1773,10 +1809,12 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
     }
     // Engine : anti-repliement, niveaux, entree, filtres, tone stack
     const int os = (int) std::lround (val ("oversample"));
-    aaM.addItem (30, "Off (lowest CPU)", true, os == 0);
-    aaM.addItem (31, "2x (recommended)", true, os == 1);
-    aaM.addItem (32, "4x (best, high gain)", true, os == 2);
-    engine.addSubMenu ("Anti-aliasing (oversampling, 0 latency)", aaM);
+    engine.addSectionHeader ("Engine");
+    aaM.addSectionHeader ("quality");
+    NineHandsMenu::addItem (aaM, 30, "Off (low CPU load)", NineHandsMenu::icoDot, true, os == 0);
+    NineHandsMenu::addItem (aaM, 31, "2x (recommended)", NineHandsMenu::icoDot, true, os == 1);
+    NineHandsMenu::addItem (aaM, 32, "4x (high CPU load)", NineHandsMenu::icoDot, true, os == 2);
+    NineHandsMenu::addSubMenu (engine, "Anti-aliasing (oversampling)", aaM, NineHandsMenu::icoDot);
     const int om = (int) std::lround (val ("outmode"));
     outM.addItem (33, "Raw (capture as recorded)", true, om == 0);
     outM.addItem (34, "Normalized (all captures at the same loudness)", true, om == 1);
@@ -1798,7 +1836,7 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
     engine.addSubMenu ("Low cut", lowM);
     engine.addSeparator();
     engine.addItem (38, "Tone stack (Bass / Middle / Treble)", true, val ("tonestack") > 0.5f);
-    m.addSubMenu ("Engine", engine);
+    m.addSubMenu ("Settings", engine);
     m.addSeparator();
     addMidiItems (midi, *p);
     m.addSubMenu ("MIDI", midi);
@@ -1809,16 +1847,16 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
         auto* edp = c.findParentComponentOfClass<AmpireEditor>();
         if (edp == nullptr) edp = dynamic_cast<AmpireEditor*> (&c);
         const float lg = edp != nullptr ? edp->getLedGlow() : 1.0f;
-        const char* glowNames[4] = { "Off", "Low", "Medium (design)", "High" };
+        const char* glowNames[4] = { "Off", "25 %", "50 % (default)", "100 %" };
         const float glowVals[4] = { 0.0f, 0.5f, 1.0f, 1.6f };
         juce::PopupMenu colM, lgM;
-        colM.addItem (76, "LED colour (POWER / STACK)...");
-        for (int i = 0; i < 4; ++i) lgM.addItem (77 + i, glowNames[i], true, std::abs (lg - glowVals[i]) < 0.01f);
+        NineHandsMenu::addItem (colM, 76, "LED colour", NineHandsMenu::icoSettings);
+        for (int i = 0; i < 4; ++i) NineHandsMenu::addItem (lgM, 77 + i, glowNames[i], i == 0 ? NineHandsMenu::icoDot : NineHandsMenu::icoSettings, true, std::abs (lg - glowVals[i]) < 0.01f);
         colM.addSubMenu ("LED glow", lgM);
         colM.addSeparator();
         colM.addItem (70, "Meter LED colour...");
         colM.addItem (71, "Saturation LED colour (top 3)...");
-        m.addSubMenu ("Glow intensity & Colours", colM);
+        m.addSubMenu ("Glow intensity & Colour", colM);
     }
     return m;
 }
@@ -1846,6 +1884,8 @@ static void showGearMenu (juce::Component& c)
         else if (r == 802) p->savePreset (p->getPresetName());
         else if (r == 803) p->deletePreset (p->getPresetName());
         else if (r == 804) { AmpireProcessor::presetFolder().createDirectory(); AmpireProcessor::presetFolder().startAsProcess(); }
+        else if (r == 805) { if (ed) ed->exportPresetFile(); }
+        else if (r == 806) { if (ed) ed->importPresetFile(); }
         else if (r >= 900 && r < 999) { const auto names = p->getPresetNames(); if (r - 900 < names.size()) p->loadPreset (names[r - 900]); }
         else if (r >= 30 && r <= 32) set ("oversample", (float) (r - 30));
         else if (r >= 33 && r <= 35) set ("outmode", (float) (r - 33));

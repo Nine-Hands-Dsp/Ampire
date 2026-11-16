@@ -547,7 +547,7 @@ void AmpireProcessor::handleMidi (const juce::MidiBuffer& midiBuf)
         }
         else if (type == learnToggle)
         {
-            if (edgeOnly || toggleMomentary.load()) { if (on && ! ccHeld[j]) queueValue (j, effective (j) > 0.5f ? 0.0f : 1.0f); }
+            if (edgeOnly) { if (on && ! ccHeld[j]) queueValue (j, effective (j) > 0.5f ? 0.0f : 1.0f); }   // footswitch MIDI : 127 = on / 0 = off (menu final)
             else queueValue (j, on ? 1.0f : 0.0f);
         }
         ccHeld[j] = on;
@@ -995,6 +995,33 @@ bool AmpireProcessor::savePreset (const juce::String& rawName)
     presetSnapshot = snapshotString();
     presetVersion++;
     return true;
+}
+
+bool AmpireProcessor::exportPreset (const juce::File& file)
+{
+    auto xml = buildStateXml (true);
+    if (auto* m = xml->getChildByName ("MIDI")) xml->removeChildElement (m, true);
+    file.getParentDirectory().createDirectory();
+    return xml->writeTo (file);
+}
+
+bool AmpireProcessor::importPreset (const juce::File& file)
+{
+    auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName ("AMPIRE")) return false;
+    auto name = juce::File::createLegalFileName (file.getFileNameWithoutExtension().trim());
+    if (name.isEmpty()) name = "Imported preset";
+    auto dest = presetFolder().getChildFile (name + ".ampire");
+    if (dest.existsAsFile() && dest != file)
+    {
+        int n = 2;
+        while (presetFolder().getChildFile (name + " " + juce::String (n) + ".ampire").existsAsFile()) ++n;
+        name = name + " " + juce::String (n);
+        dest = presetFolder().getChildFile (name + ".ampire");
+    }
+    presetFolder().createDirectory();
+    if (dest != file && ! file.copyFileTo (dest)) return false;
+    return loadPreset (name);
 }
 
 bool AmpireProcessor::deletePreset (const juce::String& name)

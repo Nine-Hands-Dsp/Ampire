@@ -1,4 +1,5 @@
 #pragma once
+#include "NineHandsMenu.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <BinaryData.h>
 
@@ -180,7 +181,11 @@ namespace MenuStyle
             }
             const auto ib = Rectangle<float> (15.0f, 15.0f).withCentre ({ a.getX() + 22.0f, a.getCentreY() });
             if (isTicked) drawCheck (g, ib.expanded (1.0f), kAccent, 2.0f);
-            else drawIco (g, iconFor (text), ib, ! isActive ? kFaint : hi ? kAccent : kDim);
+            else
+            {
+                const auto* tag = dynamic_cast<const NineHandsMenu::IconTag*> (icon);
+                NineHandsMenu::drawIco (g, tag != nullptr ? tag->ico : NineHandsMenu::iconFor (text), ib, ! isActive ? kFaint : hi ? kAccent : kDim);
+            }
             auto tr = a.withTrimmedLeft (38.0f).withTrimmedRight (hasSubMenu ? 30.0f : 14.0f);
             g.setFont (getPopupMenuFont());
             g.setColour (textColour != nullptr ? *textColour : ! isActive ? kDim.withAlpha (0.55f) : hi ? Colours::white : kText);
