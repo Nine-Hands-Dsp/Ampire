@@ -28,6 +28,8 @@ public:
     void setScreenGlow (float v);    // halo des textes de l'ecran (0 = aucun)
     void setLedGlow (float v);       // halo du voyant POWER (1 = maquette)
     void askPresetName();
+    void exportPresetFile();
+    void importPresetFile();
     void chooseFolder (bool library);    // dossier des captures (bibliotheque) ou des IR
     void openLibrary (int slot);         // outil : ouvre la bibliotheque
    #if AMPIRE_TOOL
