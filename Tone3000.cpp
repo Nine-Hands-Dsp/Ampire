@@ -2,6 +2,9 @@
 #include "CaptureLibrary.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include <random>
+#include <mutex>
+#include <algorithm>
+#include <vector>
 #if JUCE_WINDOWS
  #include <windows.h>
  #include <winhttp.h>
@@ -50,6 +53,25 @@ namespace
         f.appendText (juce::Time::getCurrentTime().toISO8601 (true) + "  " + s + "\n");
     }
 
+    // ---- requetes en cours : a la fermeture du plugin on les interrompt toutes, pour que les fils de travail
+    //      s'arretent tout de suite (sinon un telechargement bloque la fermeture du DAW, qui reste en memoire)
+    std::mutex activeLock;
+   #if JUCE_WINDOWS
+    std::vector<HINTERNET> activeRequests;
+   #else
+    std::vector<juce::WebInputStream*> activeRequests;
+   #endif
+
+    void cancelActiveRequests()
+    {
+        const std::lock_guard<std::mutex> g (activeLock);
+       #if JUCE_WINDOWS
+        for (auto& h : activeRequests) if (h != nullptr) { WinHttpCloseHandle (h); h = nullptr; }   // debloque l'appel en cours
+       #else
+        for (auto* w : activeRequests) if (w != nullptr) w->cancel();
+       #endif
+    }
+
     // ---- requete HTTP(S) : WinHTTP sous Windows (erreurs detaillees), pile reseau de JUCE ailleurs.
     //      La reponse est ecrite dans « out » ; renvoie false si aucune reponse (err explique pourquoi).
     bool httpRequest (const juce::String& method, const juce::String& address, const juce::String& headers,
@@ -81,6 +103,14 @@ namespace
                                                          WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
                                    : nullptr;
         bool ok = r != nullptr;
+        size_t slot = 0;
+        if (ok)
+        {
+            const std::lock_guard<std::mutex> g (activeLock);
+            slot = activeRequests.size();
+            for (size_t i = 0; i < activeRequests.size(); ++i) if (activeRequests[i] == nullptr) { slot = i; break; }
+            if (slot == activeRequests.size()) activeRequests.push_back (r); else activeRequests[slot] = r;
+        }
         if (ok)
         {
             const std::wstring wh (headers.toWideCharPointer());
@@ -104,7 +134,12 @@ namespace
                 if (! out.write (buf.getData(), rd)) { ok = false; err = "write error"; break; }
             }
         }
-        if (r != nullptr) WinHttpCloseHandle (r);
+        if (r != nullptr)
+        {
+            const std::lock_guard<std::mutex> g (activeLock);
+            if (slot < activeRequests.size() && activeRequests[slot] == r) { activeRequests[slot] = nullptr; WinHttpCloseHandle (r); }
+            // sinon la requete a deja ete fermee par cancelActiveRequests()
+        }
         if (c != nullptr) WinHttpCloseHandle (c);
         WinHttpCloseHandle (s);
         return ok;
@@ -113,11 +148,15 @@ namespace
         if (body.getSize() > 0) u = u.withPOSTData (body);
         const auto opts = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
                               .withExtraHeaders (headers)
-                              .withConnectionTimeoutMs (20000)
+                              .withConnectionTimeoutMs (12000)
                               .withStatusCode (&status)
                               .withHttpRequestCmd (method);
         auto in = u.createInputStream (opts);
         if (in == nullptr) { err = "no connection"; return false; }
+        auto* web = dynamic_cast<juce::WebInputStream*> (in.get());
+        if (web != nullptr) { const std::lock_guard<std::mutex> g (activeLock); activeRequests.push_back (web); }
+        struct Unregister { juce::WebInputStream* w; ~Unregister() { if (w == nullptr) return; const std::lock_guard<std::mutex> g (activeLock);
+                            activeRequests.erase (std::remove (activeRequests.begin(), activeRequests.end(), w), activeRequests.end()); } } unregister { web };
         juce::HeapBlock<char> buf (65536);
         for (;;)
         {
@@ -356,11 +395,20 @@ Client::Client()
 
 Client::~Client()
 {
+    // fermeture rapide : plus de nouvelle tache, requetes en cours interrompues, puis on attend la fin des fils
+    // (avant : jusqu'a 30 s d'attente sur un telechargement, et le DAW ne pouvait pas quitter)
     quitting = true;
     cancelPendingUpdate();
     if (login != nullptr) login->stop();
-    pool.removeAllJobs (true, 20000);
-    imagePool.removeAllJobs (true, 10000);
+    pool.removeAllJobs (true, 0);              // retire les taches pas encore commencees
+    imagePool.removeAllJobs (true, 0);
+    for (int i = 0; i < 200 && (pool.getNumJobs() > 0 || imagePool.getNumJobs() > 0); ++i)
+    {
+        cancelActiveRequests();
+        juce::Thread::sleep (25);
+    }
+    pool.removeAllJobs (true, 15000);
+    imagePool.removeAllJobs (true, 15000);
 }
 
 bool Client::isSignedIn() const     { const juce::ScopedLock sl (lock); return refresh_.isNotEmpty() || access.isNotEmpty(); }
