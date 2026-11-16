@@ -356,12 +356,8 @@ public:
         const auto p = m (e);
         tipShown = false;
         lastWheel = juce::Time::getMillisecondCounter();
-        if (! floating)
-        {
-            juce::Component::SafePointer<LibraryPanel> sp (this);
-            juce::MessageManager::callAsync ([sp] { if (sp != nullptr && sp->isShowing()) { sp->startFloat(); sp->target = 1.0f; sp->startTimerHz (60); } });
-        }
-        else { target = 1.0f; startTimerHz (60); }
+        // la molette fait defiler la colonne sous la souris, comme la barre de defilement : la bibliotheque reste dans la
+        // fenetre du plugin (pas de fenetre flottante, en-tete toujours visible ; sur macOS elle ne passe plus derriere le DAW)
         const float d = -w.deltaY * 260.0f;
         if (tab == 0)
         {
