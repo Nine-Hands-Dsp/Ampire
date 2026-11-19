@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "NhdRelink.h"
 #include "NhdStack.h"
 #include "PluginEditor.h"
 #include "ColourPicker.h"
@@ -861,6 +862,10 @@ std::unique_ptr<juce::XmlElement> AmpireProcessor::buildStateXml (bool embed) co
         e->setAttribute ("index", s);
         e->setAttribute ("name", slot.info.meta.fileName);
         e->setAttribute ("path", slot.info.meta.path);
+        {
+            const juce::File pf (slot.info.meta.path);
+            if (juce::File::isAbsolutePath (slot.info.meta.path) && pf.existsAsFile()) e->setAttribute ("size", juce::String (pf.getSize()));
+        }
         if (embed && slot.embeddedText.isNotEmpty()) e->setAttribute ("data", slot.embeddedText);
     }
     auto* midiXml = xml->createNewChildElement ("MIDI");
@@ -891,7 +896,14 @@ void AmpireProcessor::applyStateXml (const juce::XmlElement& xml)
         const juce::File f (e->getStringAttribute ("path"));
         juce::File use;
         if (juce::File::isAbsolutePath (f.getFullPathName()) && f.existsAsFile()) use = f;
-        else use = unpackToCache (e->getStringAttribute ("data"), e->getStringAttribute ("name"), ".nam");   // fichier deplace : copie du projet
+        else
+        {
+            // autre ordinateur ou fichier deplace : capture installee par Session ou de meme nom dans la bibliotheque
+            const auto found = nhd::Relink::find (e->getStringAttribute ("path"), e->getStringAttribute ("name"),
+                                                  e->getStringAttribute ("size", "-1").getLargeIntValue(), library.getRoot());
+            if (found.existsAsFile()) use = found;
+        }
+        if (! use.existsAsFile()) use = unpackToCache (e->getStringAttribute ("data"), e->getStringAttribute ("name"), ".nam");   // fichier deplace : copie du projet
         if (use.existsAsFile())
         {
             loadCapture (s, use);

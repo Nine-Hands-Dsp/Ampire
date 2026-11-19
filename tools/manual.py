@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.2.2"
+VERSION = "1.3.1"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -257,6 +257,7 @@ story += [P("10. MIDI", "h1"),
               "<b>Clear all MIDI assignments</b> retire toutes les assignations. Les assignations sont enregistrées avec le projet."]),
     P("11. Presets", "h1"),
     P("Un preset Ampire (fichier <b>.ampire</b>) contient tous les réglages <b>et la capture elle-même</b> : il se recharge à l'identique sur une autre machine. Ampire n'a pas de presets d'usine : la liste du menu est celle de vos presets."),
+    P("<b>Projet ouvert sur un autre ordinateur</b> : le projet REAPER garde lui aussi une copie de chaque capture (jusqu'à 6 Mo). Quand le fichier n'est plus à son chemin d'origine, Ampire le cherche d'abord dans la table de l'application <b>Session</b> (NINE HANDS | DSP, aussi dans l'onglet Session de Backline), puis un fichier de même nom et de même taille dans le dossier de captures par défaut, et ne prend la copie enregistrée qu'en dernier. Pour partager un projet complet avec un ami (projet, audio, captures, IR d'Impulse, presets), exportez-le avec Session : à l'import, ses captures sont installées dans son dossier et Ampire les retrouve toutes seules."),
     *bullets(["<b>Init (empty)</b> : remet tous les réglages par défaut et décharge la capture.",
               "<b>Save preset as...</b> : enregistre sous un nouveau nom ; <b>Save « nom »</b> met à jour le preset courant (une * après le nom signale des changements non enregistrés) ; <b>Delete « nom »</b> le supprime.",
               "<b>Open presets folder</b> : ouvre le dossier <b>Presets</b> (dans Nine Hands DSP/Ampire) pour sauvegarder ou partager vos fichiers.",
