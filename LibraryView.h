@@ -9,6 +9,14 @@
 #include "Tone3000.h"
 #include <optional>
 
+// recherche par le son (captures) et ecoute avant chargement : Ampire
+#ifndef SOUND_SEARCH
+ #define SOUND_SEARCH 1
+#endif
+#ifndef AUDITION_IR
+ #define AUDITION_IR 0
+#endif
+
 namespace lv
 {
     using namespace juce;
@@ -49,7 +57,7 @@ namespace lv
     inline float textW (const String& s, const Font& f) { return GlyphArrangement::getStringWidth (f, s); }
 
     // ---- icones (grille de 16, comme les icones des menus Octopus)
-    enum Ico { iFolder, iSearch, iStar, iStarF, iClock, iAll, iAmp, iPedal, iRig, iCab, iRefresh, iFile, iX, iChev, iDl, iCheck, iTrend, iUser, iExt, iPen, iTrash };
+    enum Ico { iFolder, iSearch, iStar, iStarF, iClock, iAll, iAmp, iPedal, iRig, iCab, iRefresh, iFile, iX, iChev, iDl, iCheck, iTrend, iUser, iExt, iPen, iTrash, iWave, iPlay, iStop };
     inline void icon (Graphics& g, Ico kind, float cx, float cy, float s, Colour c, float w = 3.0f)
     {
         const float k = s / 16.0f;
@@ -113,6 +121,14 @@ namespace lv
             case iPen:     poly ({ { 3, 13 }, { 4, 9.5f }, { 11.5f, 2 }, { 14, 4.5f }, { 6.5f, 12 } }, true); break;
             case iTrash:   poly ({ { 2, 4 }, { 14, 4 } }); poly ({ { 6, 4 }, { 6.5f, 2 }, { 9.5f, 2 }, { 10, 4 } }); poly ({ { 3.5f, 4 }, { 4.5f, 14.5f }, { 11.5f, 14.5f }, { 12.5f, 4 } });
                            poly ({ { 6.5f, 7 }, { 6.8f, 12 } }); poly ({ { 9.5f, 7 }, { 9.2f, 12 } }); break;
+            case iWave:
+            {
+                const float h[] = { 3.0f, 7.0f, 12.0f, 6.0f, 10.0f, 5.0f, 2.5f };
+                for (int i = 0; i < 7; ++i) poly ({ { 2.0f + 2.0f * (float) i, 8.0f - h[i] * 0.5f }, { 2.0f + 2.0f * (float) i, 8.0f + h[i] * 0.5f } });
+                break;
+            }
+            case iPlay:    poly ({ { 5, 2.5f }, { 13.5f, 8 }, { 5, 13.5f } }, true); fillIt = true; break;
+            case iStop:    rrect (-4.5f, -4.5f, 4.5f, 4.5f, 1.2f); fillIt = true; break;
             case iExt:     poly ({ { 9, 2 }, { 14, 2 }, { 14, 7 } }); poly ({ { 14, 2 }, { 7, 9 } }); poly ({ { 12, 10 }, { 12, 14 }, { 2, 14 }, { 2, 4 }, { 6, 4 } }); break;
         }
         g.setColour (c);
@@ -203,6 +219,7 @@ namespace lv
 }
 
 class LibraryPanel : public juce::Component,
+                     public juce::FileDragAndDropTarget,
                      private juce::Timer,
                      private juce::ChangeListener,
                      private juce::KeyListener
@@ -238,7 +255,7 @@ public:
         nameEd.setJustification (juce::Justification::centredLeft);
         nameEd.onTextChange = [this] { dlgError.clear(); repaint(); };
         nameEd.onReturnKey = [this] { confirmDialog(); };
-        nameEd.onEscapeKey = [this] { closeDialog(); };
+        nameEd.onEscapeKey = [this] { keepPending.clear(); closeDialog(); };
         addChildComponent (nameEd);
         client->addChangeListener (this);
         drawnSelect = client->getSelectCount();
@@ -272,7 +289,7 @@ public:
         if (tab == 1 && client->isSignedIn()) ensureLoaded (true);
         repaint();
     }
-    void close() { if (dlgMode != 0) { dlgMode = 0; placeSearch(); } endFloat(); startTimerHz (10); setVisible (false); if (onClose) onClose(); }
+    void close() { if (keepPending.isEmpty()) stopAudition (true); if (dlgMode != 0) { dlgMode = 0; placeSearch(); } endFloat(); startTimerHz (10); setVisible (false); if (onClose) onClose(); }
     void setTab (int t) { tab = t; placeSearch(); if (tab == 1 && client->isSignedIn()) ensureLoaded (true); repaint(); }
    #if AMPIRE_TOOL
     void previewDemo (bool signedIn) { client->previewDemo (signedIn); repaint(); }
@@ -380,7 +397,8 @@ private:
     // ---------------------------------------------------------------- zones cliquables
     enum HitKind { hNone, hTab0, hTab1, hClose, hFolderBtn, hRescan, hCol1, hCol2, hRowStar, hRow,
                    hPill, hVersions, hBrowse, hAvatar, hSignOut, hCard, hCardBtn, hConnect, hCancel, hRetry, hChoose, hResync, hScroll,
-                   hDlgCancel, hDlgOk, hDlgCheck, hDlgBlock };
+                   hDlgCancel, hDlgOk, hDlgCheck, hDlgBlock,
+                   hPlay, hBanKeep, hBanStop, hBanBlock, hSndChoose, hSndRiff, hSndDrop, hSndBack };
     struct Hit
     {
         int kind = hNone, index = -1;
@@ -487,9 +505,8 @@ private:
         }
         else
         {
-            const char* n[] = { "Favorites", "Synced", "Created", "Trending", "Latest" };
             text (g, "TONE3000", 66, 66, pop (2, 17), TXT);
-            text (g, juce::String::fromUTF8 ("\xc2\xb7  ") + n[ttab], 166, 67, pop (0, 13), DIM);
+            text (g, juce::String::fromUTF8 ("\xc2\xb7  ") + pillName (ttab), 166, 67, pop (0, 13), DIM);
             text (g, "Versions: " + t3k::Client::versionModeName (client->getVersionMode()), 1430, 67, pop (1, 13), DIM, 2, 400);
         }
     }
@@ -857,6 +874,7 @@ private:
     }
     void loadRow (int row, bool andClose)
     {
+        if (auditioning) stopAudition (false);      // une autre capture choisie : l'ecoute s'arrete sans revenir en arriere
         if (row < 0 || row >= rows.size()) return;
         proc.loadCapture (targetSlot, juce::File (rows[row].path));
         repaint();
@@ -890,15 +908,16 @@ private:
     float gTop() const { return 172.0f - lift(); }
     float gBot() const { return 542.0f + extraH(); }
     juce::Rectangle<float> cardRect (int i) const { return { 62 + (i % 5) * (kCardW + kGapX), gTop() + (i / 5) * (kCardH + kGapY) - scGrid, kCardW, kCardH }; }
-    float gridContentH (int n) const { const int rowsN = (n + 4) / 5; return rowsN * (kCardH + kGapY) - kGapY + 20.0f; }
+    float gridContentH (int n) const { const int rowsN = (n + 4) / 5; return rowsN * (kCardH + kGapY) - kGapY + 20.0f + (auditioning ? 60.0f : 0.0f); }
     float gridMaxScroll() const { return juce::jmax (0.0f, gridContentH (tones.size()) - (gBot() - gTop())); }
 
+    static const char* pillName (int i) { const char* n[] = { "Favorites", "Synced", "Created", "Trending", "Latest", "By sound" }; return n[juce::jlimit (0, 5, i)]; }
+    static int numPills() { return SOUND_SEARCH ? 6 : 5; }
     juce::Rectangle<float> pillRect (int i) const
     {
-        const char* n[] = { "Favorites", "Synced", "Created", "Trending", "Latest" };
         float x = 62;
-        for (int k = 0; k < i; ++k) x += lv::textW (n[k], lv::pop (1, 15)) + 34 + 8;
-        return lv::box (x, 118, x + lv::textW (n[i], lv::pop (1, 15)) + 34, 154);
+        for (int k = 0; k < i; ++k) x += lv::textW (pillName (k), lv::pop (1, 15)) + 34 + (k == 4 ? 24 : 8);
+        return lv::box (x, 118, x + lv::textW (pillName (i), lv::pop (1, 15)) + 34 + (i == 5 ? 24 : 0), 154);
     }
 
     void ensureLoaded (bool force = false)
@@ -932,9 +951,238 @@ private:
 
         // cartes
         const auto l = client->getList ((t3k::Tab) ttab);
-        tones = l.tones;
-        paintGrid (g, l);
+        if (SOUND_SEARCH && ttab == t3k::bySound && soundView)
+        {
+            tones.clearQuick();
+            paintSoundSearch (g);
+        }
+        else
+        {
+            tones = l.tones;
+            paintGrid (g, l);
+        }
+        paintBanner (g);
     }
+
+    // ================================================================ recherche par le son
+    float sy0() const { return gTop() - 172.0f; }
+    juce::Rectangle<float> sndBox() const     { return lv::box (348, 197 + sy0(), 1148, 537 + sy0()); }
+    juce::Rectangle<float> sndDrop() const    { return lv::box (387, 293 + sy0(), 1107, 436 + sy0()); }
+    juce::Rectangle<float> sndChoose() const  { return lv::box (387, 458 + sy0(), 627, 500 + sy0()); }
+    juce::Rectangle<float> sndRiff() const    { return lv::box (645, 458 + sy0(), 905, 500 + sy0()); }
+    juce::Rectangle<float> sndBack() const    { return lv::box (960, 226 + sy0(), 1110, 254 + sy0()); }
+
+    void paintSoundSearch (juce::Graphics& g)
+    {
+        using namespace lv;
+        const auto ss = client->getSoundSearch();
+        const float o = sy0();
+        rr (g, sndBox(), 16, TILE, BORDER, 2);
+        text (g, "Search by sound", 387, 240 + o, pop (2, 22), TXT, 0, 560);
+        text (g, "Find the TONE3000 captures that sound like your recording.", 387, 266 + o, pop (0, 14), DIM, 0, 560);
+        if (ss.done && ! ss.busy)
+            text (g, "Back to results", 1107, 240 + o, pop (1, 13), hover == hSndBack ? TXT : DIM, 2, 150);
+        // zone de depot
+        const auto d = sndDrop();
+        const bool dh = dropHover || hover == hSndDrop;
+        rr (g, d, 14, dh ? tint (ACC, 0.10f, TILE) : juce::Colour (0xff151a21));
+        {
+            juce::Path pth; pth.addRoundedRectangle (d.reduced (1.0f), 13.0f);
+            juce::Path dashed; const float dl[] = { 9.0f, 7.0f };
+            juce::PathStrokeType (2.0f).createDashedStroke (dashed, pth, dl, 2);
+            g.setColour (dh ? ACC : tint (ACC, 0.75f)); g.fillPath (dashed);
+        }
+        const float cx = d.getCentreX();
+        if (ss.busy)
+        {
+            juce::Path arc;
+            const float a0 = (float) (juce::Time::getMillisecondCounter() % 1000) / 1000.0f * juce::MathConstants<float>::twoPi;
+            arc.addCentredArc (cx, 337 + o, 14, 14, 0.0f, a0, a0 + 4.2f, true);
+            g.setColour (ACC); g.strokePath (arc, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            text (g, ss.stage, cx, 382 + o, pop (1, 18), TXT, 1, 700);
+            text (g, fitText (ss.clipName, pop (0, 14), 680), cx, 409 + o, pop (0, 14), DIM, 1, 700);
+        }
+        else
+        {
+            const float hb[] = { 10, 22, 36, 18, 30, 14, 26, 8 };
+            g.setColour (ACC);
+            for (int i = 0; i < 8; ++i) g.fillRoundedRectangle (cx - 58 + (float) i * 15, 344 + o - hb[i] * 0.5f, 6, hb[i], 3);
+            text (g, juce::String ("Drop a WAV, AIFF") + (mp3 ? " or MP3 here" : " here"), cx, 382 + o, pop (1, 18), TXT, 1, 700);
+            if (ss.error.isNotEmpty() || riffError.isNotEmpty())
+                text (g, fitText (riffError.isNotEmpty() ? riffError : ss.error, pop (1, 14), 680), cx, 409 + o, pop (1, 14), RED, 1, 700);
+            else
+                text (g, "2 to 30 seconds, one instrument works best", cx, 409 + o, pop (0, 14), DIM, 1, 700);
+        }
+        auto btn = [&] (juce::Rectangle<float> b, const juce::String& t, int hk)
+        {
+            const bool en = ! ss.busy;
+            rr (g, b, 10, en && hover == hk ? tint (TXT, 0.10f, HOVER) : juce::Colour (0xff2c313b));
+            text (g, t, b.getCentreX(), b.getCentreY() + 1, pop (1, 16), en ? TXT : FAINT, 1, b.getWidth());
+        };
+        btn (sndChoose(), "Choose a file...", hSndChoose);
+        btn (sndRiff(), "Use my last riff", hSndRiff);
+        text (g, "Captures only (no IR)", 925, 480 + o, pop (0, 13), DIM, 0, 200);
+    }
+
+    void chooseSoundFile()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Recording to search with", juce::File(), t3k::Client::audioWildcard());
+        juce::Component::SafePointer<LibraryPanel> sp (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [sp] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto f = fc.getResult();
+            if (f.existsAsFile()) sp->startSoundSearch (f);
+        });
+    }
+    void startSoundSearch (const juce::File& f) { riffError.clear(); scGrid = 0; client->searchBySound (f); repaint(); }
+    void useLastRiff()
+    {
+        std::vector<float> v;
+        double rate = 0;
+        if (! proc.getLastRiff (v, rate)) { riffError = "Play a riff first: Ampire keeps the last 30 seconds you played"; repaint(); return; }
+        riffError.clear();
+        scGrid = 0;
+        client->searchBySound (std::move (v), rate, "my_riff.wav");
+        repaint();
+    }
+
+    // ---- glisser-deposer d'un enregistrement
+    bool isInterestedInFileDrag (const juce::StringArray& files) override
+    {
+        if (! SOUND_SEARCH || tab != 1 || ttab != t3k::bySound || ! soundView || files.size() != 1) return false;
+        return t3k::Client::audioWildcard().containsIgnoreCase (juce::File (files[0]).getFileExtension().toLowerCase());
+    }
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
+    void filesDropped (const juce::StringArray& files, int, int) override
+    {
+        dropHover = false;
+        if (files.size() == 1 && ! client->getSoundSearch().busy) startSoundSearch (juce::File (files[0]));
+        repaint();
+    }
+
+    // ================================================================ ecoute avant chargement
+    bool canAudition (const t3k::Tone& t) const { return AUDITION_IR ? t.formatBadge() == "IR" : t.formatBadge() != "IR"; }
+    bool bannerShown() const { return auditioning; }
+    juce::Rectangle<float> banRect() const   { return lv::box (62, gBot() - 56, 1426, gBot() - 2); }
+    juce::Rectangle<float> banKeep() const   { const auto b = banRect(); return lv::box (1168, b.getY() + 12, 1292, b.getY() + 42); }
+    juce::Rectangle<float> banStop() const   { const auto b = banRect(); return lv::box (1302, b.getY() + 12, 1414, b.getY() + 42); }
+
+    void paintBanner (juce::Graphics& g)
+    {
+        using namespace lv;
+        if (! bannerShown()) return;
+        const auto a = client->getAudition();
+        const auto b = banRect();
+        rr (g, b, 12, juce::Colour (0xff162834), ACC, 1);
+        const float cy = b.getCentreY();
+        g.setColour (juce::Colours::white); g.drawEllipse (82, cy - 14, 28, 28, 2.0f);
+        if (a.loading)
+        {
+            juce::Path arc;
+            const float a0 = (float) (juce::Time::getMillisecondCounter() % 1000) / 1000.0f * juce::MathConstants<float>::twoPi;
+            arc.addCentredArc (96, cy, 8, 8, 0.0f, a0, a0 + 4.2f, true);
+            g.setColour (ACC); g.strokePath (arc, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else icon (g, iStop, 96, cy, 16, ACC);
+        const auto title = keepPending.isNotEmpty() ? "Keeping: " + a.title + "..." : (a.loading ? "Loading: " : "Listening: ") + a.title;
+        text (g, fitText (title, pop (1, 16), 1020), 126, cy - 9, pop (1, 16), TXT, 0, 1030);
+        juce::String sub = a.error.isNotEmpty() ? a.error : juce::String (AUDITION_IR ? "It plays in place of your IR until you keep it or stop."
+                                                                                     : "It plays in place of your capture until you keep it or stop.");
+        const auto ss = client->getSoundSearch();
+        if (a.error.isEmpty() && ttab == t3k::bySound && ss.done && ss.clipName.isNotEmpty())
+            sub << "  Recording: " << ss.clipName << " (" << juce::roundToInt (ss.seconds) << " s)";
+        text (g, fitText (sub, pop (0, 13), 1020), 126, cy + 12, pop (0, 13), a.error.isNotEmpty() ? RED : DIM, 0, 1030);
+        const auto k = banKeep(), s = banStop();
+        const bool canKeep = ! a.loading && a.error.isEmpty() && keepPending.isEmpty();
+        rr (g, k, 8, canKeep ? (hover == hBanKeep ? ACC.brighter (0.15f) : ACC) : juce::Colour (0xff2c313b));
+        text (g, "KEEP", k.getCentreX(), k.getCentreY() + 1, pop (2, 14), canKeep ? INK : FAINT, 1, k.getWidth());
+        rr (g, s, 8, hover == hBanStop ? tint (TXT, 0.10f, HOVER) : juce::Colour (0xff2c313b));
+        text (g, "STOP", s.getCentreX(), s.getCentreY() + 1, pop (2, 14), TXT, 1, s.getWidth());
+    }
+
+    void startAudition (const t3k::Tone& t)
+    {
+        if (! auditioning)
+        {
+            const auto inf = proc.getSlotInfo (targetSlot);
+            audPrevPath = inf.meta.path;
+            audPrevEmbedded = inf.fromEmbedded;
+            audPrevState.reset();
+            proc.getStateInformation (audPrevState);
+            auditioning = true;
+            audAnyLoaded = false;
+        }
+        audTone = t;
+        audLoadedSerial = 0;
+        keepPending.clear();
+        client->audition (t);
+        repaint();
+    }
+    void stopAudition (bool restore)
+    {
+        client->stopAudition();
+        keepPending.clear();
+        if (! auditioning) return;
+        auditioning = false;
+        audLoadedSerial = 0;
+        if (! restore || ! audAnyLoaded) { repaint(); return; }
+        audAnyLoaded = false;
+        const juce::File prev (audPrevPath);
+        if (audPrevPath.isEmpty()) proc.clearCapture (targetSlot);
+        else if (! audPrevEmbedded && prev.existsAsFile()) proc.loadCapture (targetSlot, prev);
+        else if (audPrevState.getSize() > 0) proc.setStateInformation (audPrevState.getData(), (int) audPrevState.getSize());
+        repaint();
+    }
+    void keepAudition()
+    {
+        const auto a = client->getAudition();
+        if (! auditioning || a.loading || a.file == juce::File()) return;
+        if (! proc.library.getRoot().isDirectory()) { if (auto* ed = editor()) ed->chooseFolder (true); return; }
+        t3k::Local l;
+        if (client->findLocal (audTone.id, l) && stateOf (audTone) == csSynced) { finishKeep(); return; }
+        keepPending = audTone.id;
+        if (! client->findLocal (audTone.id, l) && client->getAskFolderName()) openDialog (1, audTone);
+        else client->sync (audTone);
+        repaint();
+    }
+    // tone synchronise : la capture ecoutee est rechargee depuis le dossier de captures (meme nom de fichier)
+    void finishKeep()
+    {
+        const auto a = client->getAudition();
+        t3k::Local l;
+        keepPending.clear();
+        auditioning = false;
+        audLoadedSerial = 0;
+        client->stopAudition();
+        if (! client->findLocal (audTone.id, l)) return;
+        const auto same = l.folder.getChildFile (a.file.getFileName());
+        if (same.existsAsFile()) proc.loadCapture (targetSlot, same);
+        else loadTone (audTone);
+        repaint();
+    }
+    void pollAudition()
+    {
+        if (! auditioning) return;
+        const auto a = client->getAudition();
+        if (a.toneId.isEmpty()) { auditioning = false; repaint(); return; }
+        if (a.file != juce::File() && a.file.existsAsFile() && a.serial != audLoadedSerial)
+        {
+            audLoadedSerial = a.serial;
+            audAnyLoaded = true;
+            proc.loadCapture (targetSlot, a.file);
+        }
+        if (keepPending.isNotEmpty())
+        {
+            const auto j = client->getJob (keepPending);
+            t3k::Local l;
+            if (! j.running && ! j.failed && client->findLocal (keepPending, l)) finishKeep();
+            else if (j.failed) keepPending.clear();
+        }
+        if (a.loading || keepPending.isNotEmpty()) repaint();
+    }
+
 
     void paintT3kHeader (juce::Graphics& g)
     {
@@ -961,13 +1209,17 @@ private:
         text (g, "Browse TONE3000", 1240, 79, pop (1, 15), TXT);
 
         // onglets
-        const char* n[] = { "Favorites", "Synced", "Created", "Trending", "Latest" };
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < numPills(); ++i)
         {
             const auto r = pillRect (i);
             const bool s = i == ttab;
             rr (g, r, 9, s ? tint (ACC, 0.18f) : (hover == hPill && hover.index == i ? tint (TXT, 0.06f, HOVER) : HOVER), s ? tint (ACC, 0.8f) : BORDER, 2);
-            text (g, n[i], r.getCentreX(), 137, pop (1, 15), s ? ACC : DIM, 1, r.getWidth());
+            if (i == 5)
+            {
+                icon (g, iWave, r.getX() + 26, 136, 16, s ? ACC : DIM, 2);
+                text (g, pillName (i), r.getCentreX() + 12, 137, pop (1, 15), s ? ACC : DIM, 1, r.getWidth());
+            }
+            else text (g, pillName (i), r.getCentreX(), 137, pop (1, 15), s ? ACC : DIM, 1, r.getWidth());
         }
         const auto vtxt = "Versions: " + t3k::Client::versionModeName (client->getVersionMode());
         {
@@ -1008,7 +1260,8 @@ private:
         {
             const char* e[] = { "No favorites yet: favorite tones on tone3000.com, or use Browse TONE3000",
                                 "Nothing synced yet: click SYNC on a tone to download it into your capture folder",
-                                "You have not published any tone yet", "Nothing trending right now", "Nothing new right now" };
+                                "You have not published any tone yet", "Nothing trending right now", "Nothing new right now",
+                                "No close match: try another recording" };
             msg = e[ttab];
         }
         if (msg.isNotEmpty())
@@ -1034,8 +1287,12 @@ private:
         using namespace lv;
         const auto& t = tones.getReference (i);
         const float cx = r.getX(), cy = r.getY();
-        const bool hov = (hover == hCard || hover == hCardBtn) && hover.index == i;
-        rr (g, r, 14, TILE, hov ? tint (ACC, 0.35f, TLINE) : TLINE, 2);
+        const bool hov = (hover == hCard || hover == hCardBtn || hover == hPlay) && hover.index == i;
+        const auto au = client->getAudition();
+        const bool listening = au.toneId == t.id && auditioning;
+        rr (g, r, 14, TILE, listening ? ACC : (hov ? tint (ACC, 0.35f, TLINE) : TLINE), 2);
+        juce::Graphics::ScopedSaveState cardClip (g);
+        g.reduceClipRegion (r.toNearestInt());
         // vignette
         {
             juce::Graphics::ScopedSaveState ss (g);
@@ -1053,6 +1310,23 @@ private:
                 icon (g, typeIcon (ty), cx + kCardW * 0.5f, cy + 56, 40, juce::Colours::white.withAlpha (0.6f), 4);
             }
         }
+        if (canAudition (t))
+        {
+            const float px = cx + kCardW - 28, py = cy + 26;
+            const bool ph = hover == hPlay && hover.index == i;
+            g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillEllipse (px - 16, py - 16, 32, 32);
+            g.setColour (listening ? ACC : (ph ? juce::Colours::white : juce::Colours::white.withAlpha (0.92f)));
+            g.drawEllipse (px - 14, py - 14, 28, 28, 2.0f);
+            if (listening && au.loading)
+            {
+                juce::Path arc;
+                const float a0 = (float) (juce::Time::getMillisecondCounter() % 1000) / 1000.0f * juce::MathConstants<float>::twoPi;
+                arc.addCentredArc (px, py, 8, 8, 0.0f, a0, a0 + 4.2f, true);
+                g.setColour (ACC); g.strokePath (arc, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+            else if (listening) icon (g, iStop, px, py, 16, ACC);
+            else icon (g, iPlay, px + 1, py, 15, juce::Colours::white);
+        }
         // titre sur deux lignes
         const auto f = pop (1, 15);
         juce::StringArray words = juce::StringArray::fromTokens (t.title, " ", "");
@@ -1068,7 +1342,7 @@ private:
         {
             auto s = lines[k];
             if (k == 1 && lines.size() > 2) s = fitText (s + " " + lines[2], f, kCardW - 28);
-            text (g, fitText (s, f, kCardW - 28), cx + 14, cy + 135 + k * 22, f, TXT);
+            text (g, fitText (s, f, kCardW - 28), cx + 14, cy + 135 + k * 22, f, TXT, 0, kCardW - 28);
         }
         {
             const auto jb = client->getJob (t.id);
@@ -1077,7 +1351,7 @@ private:
         }
         formatBadge (g, cx + kCardW - 56, cy + 186, t.formatBadge());
         // auteur
-        const auto av = client->getImage (t.avatar);
+        const auto av = ttab == t3k::bySound ? juce::Image() : client->getImage (t.avatar);
         const auto circ = box (cx + 14, cy + 208, cx + 34, cy + 228);
         if (av.isValid())
         {
@@ -1085,12 +1359,17 @@ private:
             juce::Path c; c.addEllipse (circ); g.reduceClipRegion (c);
             g.setOpacity (1.0f); g.drawImage (av, circ, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
         }
-        else
+        else if (ttab != t3k::bySound)
         {
             g.setColour (juce::Colour (0xff5a5c62)); g.fillEllipse (circ);
             text (g, t.user.substring (0, 1).toUpperCase(), cx + 24, cy + 218, pop (2, 11), TXT, 1, 20);
         }
-        text (g, fitText (t.user, pop (0, 13), kCardW - 60), cx + 42, cy + 219, pop (0, 13), DIM);
+        if (ttab == t3k::bySound)
+        {
+            const auto mt = t.match >= 0.0f ? "match " + juce::String (juce::roundToInt (t.match * 100.0f)) + " %" : "match #" + juce::String (i + 1);
+            text (g, mt, cx + 14, cy + 219, pop (1, 14), GREEN, 0, kCardW - 28);
+        }
+        else text (g, fitText (t.user, pop (0, 13), kCardW - 60), cx + 42, cy + 219, pop (0, 13), DIM, 0, kCardW - 60);
         // bouton
         t3k::Job job;
         const auto st = stateOf (t, &job);
@@ -1098,6 +1377,12 @@ private:
         const bool bh = hover == hCardBtn && hover.index == i;
         const float by = cy + 268;
         const bool ir = t.formatBadge() == "IR";
+        if (listening && keepPending != t.id && st != csDownloading)
+        {
+            rr (g, bb, 9, bh ? ACC.brighter (0.15f) : ACC);
+            text (g, "KEEP THIS TONE", cx + kCardW * 0.5f, by + 1, pop (2, 13), INK, 1, kCardW);
+            return;
+        }
         switch (st)
         {
             case csSynced:
@@ -1199,9 +1484,24 @@ private:
             if (in (box (1182, 56, 1382, 100))) return { hBrowse };
             if (in (box (1042, 84, 1100, 98))) return { hSignOut };
             if (in (box (1000, 62, 1032, 94))) return { hAvatar };
-            for (int i = 0; i < 5; ++i) if (in (pillRect (i))) return { hPill, i };
+            for (int i = 0; i < numPills(); ++i) if (in (pillRect (i))) return { hPill, i };
             if (in (resyncRect())) return { hResync };
             if (in (box (1414 - versionsW() - 4, 120, 1434, 154))) return { hVersions };
+        }
+        if (bannerShown() && in (banRect()))
+        {
+            if (in (banKeep())) return { hBanKeep };
+            if (in (banStop())) return { hBanStop };
+            return { hBanBlock };
+        }
+        if (SOUND_SEARCH && ttab == t3k::bySound && soundView)
+        {
+            const bool busy = client->getSoundSearch().busy;
+            if (! busy && in (sndChoose())) return { hSndChoose };
+            if (! busy && in (sndRiff())) return { hSndRiff };
+            if (! busy && in (sndDrop())) return { hSndDrop };
+            if (client->getSoundSearch().done && ! busy && in (sndBack())) return { hSndBack };
+            return {};
         }
         if (p.y >= 162 - lift() && p.y <= gBot())
         {
@@ -1211,6 +1511,7 @@ private:
             {
                 const auto r = cardRect (i);
                 if (! r.contains (p)) continue;
+                if (canAudition (tones.getReference (i)) && p.getDistanceFrom ({ r.getX() + kCardW - 28, r.getY() + 26 }) <= 17.0f) return { hPlay, i };
                 if (lv::box (r.getX() + 14, r.getY() + 250, r.getRight() - 14, r.getY() + 286).contains (p)) return { hCardBtn, i };
                 return { hCard, i };
             }
@@ -1222,7 +1523,7 @@ private:
     {
         switch (h.kind)
         {
-            case hDlgCancel: closeDialog(); return;
+            case hDlgCancel: keepPending.clear(); closeDialog(); return;
             case hDlgOk: confirmDialog(); return;
             case hDlgCheck: dlgAsk = ! dlgAsk; repaint(); return;
             case hDlgBlock: return;
@@ -1255,11 +1556,30 @@ private:
                 break;
             case hSignOut: client->signOut(); break;
             case hAvatar: juce::URL ("https://www.tone3000.com").launchInDefaultBrowser(); break;
-            case hPill: ttab = h.index; scGrid = 0; ensureLoaded (true); break;
+            case hPill:
+                if (h.index == t3k::bySound)
+                    soundView = ttab == t3k::bySound ? true : ! client->getSoundSearch().done;
+                ttab = h.index; scGrid = 0; riffError.clear(); ensureLoaded (true); break;
+            case hPlay:
+                if (h.index < tones.size())
+                {
+                    const auto& t = tones.getReference (h.index);
+                    if (auditioning && client->getAudition().toneId == t.id) stopAudition (true);
+                    else startAudition (t);
+                }
+                break;
+            case hBanKeep: keepAudition(); break;
+            case hBanStop: stopAudition (true); break;
+            case hSndChoose: case hSndDrop: chooseSoundFile(); break;
+            case hSndRiff: useLastRiff(); break;
+            case hSndBack: soundView = false; scGrid = 0; break;
             case hVersions: versionsMenu(); break;
             case hResync: resyncMenu(); break;
             case hRetry: client->refresh ((t3k::Tab) ttab); break;
-            case hCardBtn: cardAction (h.index); break;
+            case hCardBtn:
+                if (auditioning && h.index < tones.size() && client->getAudition().toneId == tones[h.index].id && keepPending.isEmpty()) keepAudition();
+                else cardAction (h.index);
+                break;
             case hCard: if (dbl && h.index < tones.size()) juce::URL (tones[h.index].url).launchInDefaultBrowser(); break;
             default: break;
         }
@@ -1288,6 +1608,7 @@ private:
     // SYNCED · LOAD : onglet Library, colonnes du tone, premiere capture (A2 d'abord) chargee
     void loadTone (const t3k::Tone& t)
     {
+        if (auditioning && keepPending.isEmpty()) stopAudition (false);
         t3k::Local l;
         if (! client->findLocal (t.id, l)) return;
         if (t.formatBadge() == "IR") { l.folder.revealToUser(); return; }
@@ -1699,6 +2020,14 @@ private:
         const auto loaded = proc.getSlotInfo (targetSlot).meta.path;
         if (loaded != drawnLoaded) { drawnLoaded = loaded; repaint(); }
         if (tab == 1 && client->isSignedIn() && ++tick % 10 == 0) ensureLoaded();
+        pollAudition();
+        if (SOUND_SEARCH)
+        {
+            const auto ss = client->getSoundSearch();
+            if (ss.busy) repaint();
+            if (soundBusy && ! ss.busy && ss.done && ttab == t3k::bySound) { soundView = false; scGrid = 0; repaint(); }
+            soundBusy = ss.busy;
+        }
     }
 
     AmpireProcessor& proc;
@@ -1731,4 +2060,12 @@ private:
     juce::uint32 drawnVersion = 0, drawnLibVersion = 0, drawnSelect = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::Drawable> mark, whole;
+    // recherche par le son / ecoute avant chargement
+    bool soundView = true, soundBusy = false, dropHover = false, auditioning = false, audPrevEmbedded = false;
+    const bool mp3 = t3k::Client::audioWildcard().containsIgnoreCase ("mp3");
+    juce::String riffError, keepPending, audPrevPath;
+    juce::MemoryBlock audPrevState;
+    t3k::Tone audTone;
+    juce::uint32 audLoadedSerial = 0;
+    bool audAnyLoaded = false;              // une capture ecoutee a remplace celle d'avant (STOP la remet)
 };

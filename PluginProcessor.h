@@ -80,6 +80,10 @@ public:
     juce::File lastFolder;
     void waitForLoads (int timeoutMs);                         // outil hors ligne
 
+    // dernier riff : les 30 dernieres secondes jouees a l'entree (avant INPUT), pour la recherche par le son.
+    // Renvoie false s'il n'y a pas au moins 2 s de jeu ; out = passage joue (silences de debut et de fin retires).
+    bool getLastRiff (std::vector<float>& out, double& rate) const;
+
     // ---------------------------------------------------------------- bibliotheque de captures
     CaptureLibrary library;
 
@@ -194,6 +198,10 @@ private:
     std::atomic<int> slotLatency[numSlots];                // reechantillonneur (hote)
     std::atomic<int> slotDelay[numSlots];                  // retard propre de la capture (hote)
     double hostRate = 48000.0;
+    std::vector<float> riff;                                   // anneau de 30 s (alloue dans prepareToPlay)
+    int riffPos = 0;                                           // ecrit par le thread audio seulement
+    std::atomic<int> riffWrite { 0 }, riffFill { 0 };
+    mutable juce::SpinLock riffLock;                           // prepareToPlay / lecture (jamais le thread audio)
     int maxBlock = 512;
     int lastOs = -1;
     int lastSizeIdx = -1;

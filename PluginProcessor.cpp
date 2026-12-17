@@ -241,6 +241,11 @@ void AmpireProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     hostRate = newRate;
     maxBlock = juce::jmax (newBlock, changed ? newBlock : maxBlock);
     mixForm.prepare (hostRate);
+    {
+        const juce::SpinLock::ScopedLockType rl (riffLock);
+        const auto want = (size_t) std::ceil (hostRate * 30.0);
+        if (riff.size() != want) { riff.assign (want, 0.0f); riffPos = 0; riffWrite = 0; riffFill = 0; }
+    }
 
     // voix reconstruites tout de suite (l'audio est arrete) : jamais de capture a la mauvaise frequence
     if (changed)
@@ -439,6 +444,9 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const bool useHp = lastLow > 20.5f, useLp = lastHigh < 19900.0f && lastHigh < hostRate * 0.45;
     const float dcR = 1.0f - juce::MathConstants<float>::twoPi * 6.0f / (float) hostRate;
 
+    float* riffBuf = riff.data();
+    const int riffN = (int) riff.size();
+    if (riffPos >= riffN) riffPos = 0;
     for (int start = 0; start < total; start += maxBlock)
     {
         const int n = juce::jmin (maxBlock, total - start);
@@ -452,6 +460,7 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             const float raw = inSel == 0 ? l : inSel == 1 ? r : 0.5f * (l + r);
             bypassDry.setSample (0, i, bypassRing[0].process (l, reported));
             bypassDry.setSample (1, i, bypassRing[1].process (nIn > 1 ? r : l, reported));
+            if (riffN > 0) { riffBuf[riffPos] = raw; if (++riffPos >= riffN) riffPos = 0; }
             const float v = raw * smIn.next (tIn);
             peakIn = juce::jmax (peakIn, std::abs (v));
             x[i] = v * trim;
@@ -536,6 +545,11 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (peakIn >= 0.999f) clipIn.store (true, std::memory_order_relaxed);
     if (peakOut >= 0.999f) clipOut.store (true, std::memory_order_relaxed);
     peakIn = peakOut = 0.0f;
+    if (riffN > 0)
+    {
+        riffWrite.store (riffPos, std::memory_order_release);
+        riffFill.store (juce::jmin (riffN, riffFill.load (std::memory_order_relaxed) + total), std::memory_order_release);
+    }
     const double secs = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
     const double load = secs / ((double) total / hostRate);
     cpuSmooth += 0.05 * (load - cpuSmooth);
@@ -724,7 +738,8 @@ void AmpireProcessor::doLoad (int s, const juce::File& file, juce::uint32 gen)
         slots[s].info.osFactor = data->meta.phaseSafe ? osFactorParam() : 1;
         slotMetaRt[s].set (data->meta);
     }
-    library.addRecent (file.getFullPathName());
+    if (file.getParentDirectory() != CaptureLibrary::settingsDir().getChildFile ("Audition"))   // ecoute TONE3000 : pas dans les recentes
+        library.addRecent (file.getFullPathName());
     infoVersion++;
     juce::uint32 bgen;
     { const juce::ScopedLock sl (engineLock); bgen = ++slots[s].gen; }
@@ -1106,4 +1121,34 @@ const NhdStackApi* AmpireProcessor::stackApi() const
     if (getApi == nullptr) return nullptr;
     auto* t = static_cast<const NhdStackApi*> (getApi (NHD_STACK_API_NAME));   // relu a chaque fois (Impulse peut etre decharge)
     return t != nullptr && t->version >= 1 ? t : nullptr;
+}
+
+// ---------------------------------------------------------------- dernier riff (recherche par le son)
+bool AmpireProcessor::getLastRiff (std::vector<float>& out, double& rate) const
+{
+    out.clear();
+    std::vector<float> all;
+    {
+        const juce::SpinLock::ScopedLockType rl (riffLock);
+        const int n = (int) riff.size(), fill = riffFill.load (std::memory_order_acquire), w = riffWrite.load (std::memory_order_acquire);
+        if (n == 0 || fill <= 0) return false;
+        all.resize ((size_t) fill);
+        for (int i = 0; i < fill; ++i) all[(size_t) i] = riff[(size_t) ((w - fill + i + 2 * n) % n)];
+        rate = hostRate;
+    }
+    // passage joue : du premier au dernier echantillon au-dessus de -50 dBFS
+    const float thr = 0.00316f;
+    size_t a = 0, b = all.size();
+    while (a < b && std::abs (all[a]) < thr) ++a;
+    while (b > a && std::abs (all[b - 1]) < thr) --b;
+    if (b <= a || (double) (b - a) < 2.0 * rate) return false;
+    // un peu d'air avant et apres (50 ms), puis normalisation douce si le jeu est tres faible
+    const auto pad = (size_t) (0.05 * rate);
+    a = a > pad ? a - pad : 0;
+    b = juce::jmin (all.size(), b + pad);
+    out.assign (all.begin() + (std::ptrdiff_t) a, all.begin() + (std::ptrdiff_t) b);
+    float peak = 0.0f;
+    for (auto v : out) peak = juce::jmax (peak, std::abs (v));
+    if (peak > 0.0f && peak < 0.25f) { const float k = 0.5f / peak; for (auto& v : out) v *= k; }
+    return true;
 }

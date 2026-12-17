@@ -1,6 +1,7 @@
 #include "Tone3000.h"
 #include "CaptureLibrary.h"
 #include <juce_cryptography/juce_cryptography.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <random>
 #include <mutex>
 #include <algorithm>
@@ -76,7 +77,7 @@ namespace
     //      La reponse est ecrite dans « out » ; renvoie false si aucune reponse (err explique pourquoi).
     bool httpRequest (const juce::String& method, const juce::String& address, const juce::String& headers,
                       const juce::MemoryBlock& body, int& status, juce::OutputStream& out, juce::String& err,
-                      const std::atomic<bool>* cancel = nullptr)
+                      const std::atomic<bool>* cancel = nullptr, int waitMs = 0)
     {
         status = 0;
        #if JUCE_WINDOWS
@@ -97,7 +98,7 @@ namespace
             protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
             WinHttpSetOption (s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof (protocols));
         }
-        WinHttpSetTimeouts (s, 15000, 20000, 30000, 60000);
+        WinHttpSetTimeouts (s, 15000, 20000, waitMs > 0 ? waitMs : 30000, waitMs > 0 ? waitMs : 60000);   // waitMs : reponses lentes (empreinte d'un enregistrement)
         HINTERNET c = WinHttpConnect (s, host.c_str(), uc.nPort, 0);
         HINTERNET r = c != nullptr ? WinHttpOpenRequest (c, method.toWideCharPointer(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                                          WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
@@ -144,11 +145,11 @@ namespace
         WinHttpCloseHandle (s);
         return ok;
        #else
-        juce::URL u (address);
+        auto u = juce::URL::createWithoutParsing (address);      // adresse envoyee telle quelle (URL signees : rien n'est re-encode)
         if (body.getSize() > 0) u = u.withPOSTData (body);
         const auto opts = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
                               .withExtraHeaders (headers)
-                              .withConnectionTimeoutMs (12000)
+                              .withConnectionTimeoutMs (waitMs > 0 ? waitMs : 12000)
                               .withStatusCode (&status)
                               .withHttpRequestCmd (method);
         auto in = u.createInputStream (opts);
@@ -171,12 +172,18 @@ namespace
     }
 
     // requete JSON (GET, ou POST de formulaire si form != nullptr)
-    juce::var httpJson (const juce::String& address, const juce::String& bearer, int& status, const juce::StringPairArray* form = nullptr)
+    juce::var httpJson (const juce::String& address, const juce::String& bearer, int& status, const juce::StringPairArray* form = nullptr,
+                        const juce::String* json = nullptr, int waitMs = 0)
     {
         juce::String headers = "Accept: application/json\r\n";
         if (bearer.isNotEmpty()) headers << "Authorization: Bearer " << bearer << "\r\n";
         juce::MemoryBlock body;
-        if (form != nullptr)
+        if (json != nullptr)
+        {
+            body.append (json->toRawUTF8(), json->getNumBytesAsUTF8());
+            headers << "Content-Type: application/json\r\n";
+        }
+        else if (form != nullptr)
         {
             juce::String b;
             for (auto& k : form->getAllKeys())
@@ -186,7 +193,7 @@ namespace
         }
         juce::MemoryOutputStream mo;
         juce::String e;
-        if (! httpRequest (form != nullptr ? "POST" : "GET", address, headers, body, status, mo, e))
+        if (! httpRequest (form != nullptr || json != nullptr ? "POST" : "GET", address, headers, body, status, mo, e, nullptr, waitMs))
         {
             lastHttpError = e;
             logLine (address.upToFirstOccurrenceOf ("?", false, false) + " : " + e);
@@ -594,6 +601,7 @@ ListState Client::getList (Tab t) const
 void Client::refresh (Tab t)
 {
     if (t == synced) { pool.addJob ([this] { scanLocal(); checkUpdates(); }); return; }
+    if (t == bySound) return;              // resultats d'une recherche par le son : relances par une nouvelle recherche
     {
         const juce::ScopedLock sl (lock);
         if (lists[t].loading) return;
@@ -788,6 +796,347 @@ void Client::sync (const Tone& t, const juce::String& folderName)
     pool.addJob ([this, t, folderName] { runSync (t, folderName); });
 }
 
+// captures du tone : sans parametre, l'API ne renvoie pas les A2 ; on interroge donc chaque architecture
+// (sans parametre pour les IR et les A1 / custom, puis architecture=2) et on fusionne par id
+juce::Array<juce::var> Client::fetchModels (const juce::String& toneId, bool& anyAnswer)
+{
+    juce::Array<juce::var> models;
+    juce::StringArray seen;
+    anyAnswer = false;
+    for (auto arch : { "", "2", "1", "custom" })
+    {
+        for (int page = 1; page <= 20 && ! quitting; ++page)
+        {
+            int status = 0;
+            juce::String q = "/models?tone_id=" + toneId + "&page=" + juce::String (page) + "&page_size=300";
+            if (*arch != 0) q << "&architecture=" << arch;
+            const auto v = apiGet (q, &status);
+            const juce::var* arr = v.isArray() ? &v : (v["data"].isArray() ? &v["data"] : nullptr);
+            if (arr == nullptr) break;
+            anyAnswer = true;
+            for (auto& m : *arr->getArray())
+                if (! seen.contains (str (m["id"]))) { seen.add (str (m["id"])); models.add (m); }
+            if (v.isArray() || page >= (int) v["total_pages"]) break;
+        }
+    }
+    return models;
+}
+
+juce::var Client::apiPostJson (const juce::String& path, const juce::String& json, int* statusOut)
+{
+    int status = 0;
+    auto v = httpJson (kApi + path, accessToken(), status, nullptr, &json, 90000);
+    if (status == 401 && refreshToken())
+        v = httpJson (kApi + path, accessToken(), status, nullptr, &json, 90000);
+    if (statusOut != nullptr) *statusOut = status;
+    return status >= 200 && status < 300 ? v : juce::var();
+}
+
+// ---------------------------------------------------------------- recherche par le son
+namespace
+{
+    constexpr double kClipRate = 48000.0, kClipMin = 2.0, kClipMax = 30.0;
+
+    // mono -> mono 48 kHz (filtre anti-repliement avant de descendre, interpolation a sinc fenetre)
+    std::vector<float> resampleTo48k (const std::vector<float>& mono, double rate)
+    {
+        if (mono.empty() || rate <= 0 || std::abs (rate - kClipRate) < 0.5) return mono;
+        const double ratio = rate / kClipRate;      // echantillons d'entree par echantillon de sortie
+        std::vector<float> in (mono.size() + 512, 0.0f);
+        std::copy (mono.begin(), mono.end(), in.begin());
+        if (ratio > 1.0)
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                juce::IIRFilter lp;
+                lp.setCoefficients (juce::IIRCoefficients::makeLowPass (rate, 0.45 * kClipRate));
+                lp.processSamples (in.data(), (int) in.size());
+            }
+        juce::WindowedSincInterpolator sinc;
+        const auto wanted = (size_t) std::llround ((double) mono.size() / ratio);
+        const auto skip = (size_t) std::llround (sinc.getBaseLatency() / ratio);
+        const auto reachable = (size_t) std::floor ((double) (in.size() - 16) / ratio);
+        const auto produce = juce::jmin (wanted + skip, reachable);
+        std::vector<float> out (produce, 0.0f);
+        sinc.process (ratio, in.data(), out.data(), (int) produce);
+        if (skip >= out.size()) return {};
+        out.erase (out.begin(), out.begin() + (std::ptrdiff_t) skip);
+        return out;
+    }
+
+    juce::MemoryBlock wav24 (const std::vector<float>& x)
+    {
+        juce::MemoryBlock b;
+        juce::MemoryOutputStream o (b, false);
+        const auto data = (juce::uint32) (x.size() * 3);
+        o.write ("RIFF", 4); o.writeInt ((int) (36 + data)); o.write ("WAVE", 4);
+        o.write ("fmt ", 4); o.writeInt (16); o.writeShort (1); o.writeShort (1);
+        o.writeInt ((int) kClipRate); o.writeInt ((int) kClipRate * 3); o.writeShort (3); o.writeShort (24);
+        o.write ("data", 4); o.writeInt ((int) data);
+        for (const float v : x)
+        {
+            const int i = juce::roundToInt (juce::jlimit (-1.0f, 1.0f, v) * 8388607.0f);
+            o.writeByte ((char) (i & 0xff)); o.writeByte ((char) ((i >> 8) & 0xff)); o.writeByte ((char) ((i >> 16) & 0xff));
+        }
+        o.flush();
+        return b;
+    }
+
+    std::unique_ptr<juce::AudioFormatManager> audioFormats()
+    {
+        auto m = std::make_unique<juce::AudioFormatManager>();
+        m->registerBasicFormats();
+        return m;
+    }
+}
+
+juce::String Client::audioWildcard() { return audioFormats()->getWildcardForAllFormats(); }
+
+SoundSearch Client::getSoundSearch() const { const juce::ScopedLock sl (lock); return sound; }
+
+void Client::searchBySound (const juce::File& audioFile)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (sound.busy) return;
+        sound = {};
+        sound.clipName = audioFile.getFileName();
+        sound.busy = true;
+        sound.stage = "Reading the recording...";
+        lists[bySound] = {};
+        lists[bySound].loading = true;
+    }
+    changed();
+    pool.addJob ([this, audioFile]
+    {
+        auto fail = [this] (const juce::String& e)
+        {
+            { const juce::ScopedLock sl (lock); sound.busy = false; sound.stage.clear(); sound.error = e; lists[bySound].loading = false; }
+            changed();
+        };
+        auto fmts = audioFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fmts->createReaderFor (audioFile));
+        if (r == nullptr) { fail ("This file cannot be read: use a WAV, AIFF or MP3"); return; }
+        const double rate = r->sampleRate;
+        const auto chans = (int) r->numChannels;
+        if (rate <= 0 || chans <= 0 || r->lengthInSamples <= 0) { fail ("This file is empty"); return; }
+        const double secs = (double) r->lengthInSamples / rate;
+        if (secs < kClipMin) { fail ("Too short: use 2 to 30 seconds"); return; }
+        const int frames = (int) juce::jmin<juce::int64> (r->lengthInSamples, (juce::int64) std::llround (kClipMax * rate));
+        juce::AudioBuffer<float> buf (chans, frames);
+        if (! r->read (&buf, 0, frames, 0, true, true)) { fail ("This file cannot be read"); return; }
+        std::vector<float> mono ((size_t) frames, 0.0f);
+        for (int c = 0; c < chans; ++c)
+        {
+            const float* p = buf.getReadPointer (c);
+            for (int i = 0; i < frames; ++i) mono[(size_t) i] += p[i] / (float) chans;
+        }
+        runSoundSearch (std::move (mono), rate, audioFile.getFileName());
+    });
+}
+
+void Client::searchBySound (std::vector<float> mono, double sampleRate, const juce::String& name)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (sound.busy) return;
+        sound = {};
+        sound.clipName = name;
+        sound.busy = true;
+        sound.stage = "Preparing your riff...";
+        lists[bySound] = {};
+        lists[bySound].loading = true;
+    }
+    changed();
+    pool.addJob ([this, m = std::move (mono), sampleRate, name]() mutable { runSoundSearch (std::move (m), sampleRate, name); });
+}
+
+void Client::runSoundSearch (std::vector<float> mono, double rate, juce::String name)
+{
+    auto stage = [this] (const juce::String& s) { { const juce::ScopedLock sl (lock); sound.stage = s; } changed(); };
+    auto fail = [this] (const juce::String& e)
+    {
+        logLine ("search by sound : " + e);
+        { const juce::ScopedLock sl (lock); sound.busy = false; sound.stage.clear(); sound.error = e; lists[bySound].loading = false; lists[bySound].error = e; }
+        changed();
+    };
+    for (auto& v : mono) if (! std::isfinite (v)) v = 0.0f;
+    const auto clip = resampleTo48k (mono, rate);
+    const double secs = (double) clip.size() / kClipRate;
+    if (secs < kClipMin) { fail ("Too short: use 2 to 30 seconds"); return; }
+    { const juce::ScopedLock sl (lock); sound.seconds = secs; }
+    const auto wav = wav24 (clip);
+    auto fname = name.upToLastOccurrenceOf (".", false, false);
+    if (fname.isEmpty()) fname = name;
+    fname = safeName (fname.isNotEmpty() ? fname : juce::String ("clip")) + ".wav";
+
+    // 1. adresse d'envoi signee
+    stage ("Uploading the recording...");
+    juce::var up (new juce::DynamicObject());
+    up.getDynamicObject()->setProperty ("kind", "audio");
+    up.getDynamicObject()->setProperty ("filename", fname);
+    up.getDynamicObject()->setProperty ("size_bytes", (juce::int64) wav.getSize());
+    int status = 0;
+    const auto minted = apiPostJson ("/uploads", juce::JSON::toString (up, true), &status);
+    const auto uploadId = str (minted["upload_id"]), url = str (minted["url"]);
+    if (uploadId.isEmpty() || url.isEmpty()) { fail (status == 0 ? "TONE3000 is not reachable: check your connection" : "TONE3000 refused the upload (" + juce::String (status) + ")"); return; }
+
+    // 2. envoi direct au stockage, sans jeton, avec les en-tetes demandes
+    juce::String headers;
+    bool typed = false;
+    if (auto* h = minted["headers"].getDynamicObject())
+        for (auto& p : h->getProperties())
+        {
+            headers << p.name.toString() << ": " << p.value.toString() << "\r\n";
+            typed = typed || p.name.toString().equalsIgnoreCase ("Content-Type");
+        }
+    if (! typed) headers << "Content-Type: audio/wav\r\n";
+    const auto method = str (minted["method"]).isNotEmpty() ? str (minted["method"]) : juce::String ("PUT");
+    {
+        juce::MemoryOutputStream sink;
+        juce::String e;
+        int st = 0;
+        if (! httpRequest (method, url, headers, wav, st, sink, e, &quitting, 60000) || st < 200 || st >= 300)
+        { fail ("Upload failed (" + (e.isNotEmpty() ? e : juce::String (st)) + ")"); return; }
+    }
+
+    // 3. empreinte sonore de l'enregistrement
+    stage ("Listening to your recording...");
+    juce::var eb (new juce::DynamicObject()), au (new juce::DynamicObject());
+    au.getDynamicObject()->setProperty ("upload_id", uploadId);
+    eb.getDynamicObject()->setProperty ("audio", au);
+    const auto em = apiPostJson ("/embeddings", juce::JSON::toString (eb, true), &status);
+    const auto embedding = em["embedding"];
+    if (embedding.isVoid() || embedding.isUndefined()) { fail ("TONE3000 could not analyse the recording (" + juce::String (status) + ")"); return; }
+
+    // 4. captures les plus proches (amp, amp + cab, pedale... jamais les IR)
+    stage ("Finding the closest tones...");
+    juce::var sb (new juce::DynamicObject());
+    sb.getDynamicObject()->setProperty ("embedding", embedding);
+    sb.getDynamicObject()->setProperty ("limit", 24);
+    sb.getDynamicObject()->setProperty ("min_trending_score", 1);
+    const auto res = apiPostJson ("/models/similar", juce::JSON::toString (sb, true), &status);
+    if (! res["data"].isArray()) { fail ("TONE3000 answered with an error (" + juce::String (status) + ")"); return; }
+    juce::Array<Tone> got;
+    juce::StringArray seen;
+    for (auto& row : *res["data"].getArray())
+    {
+        if (! row["tone"].isObject()) continue;
+        auto t = Tone::fromVar (row["tone"]);
+        if (t.id.isEmpty() || seen.contains (t.id)) continue;      // un tone une seule fois (sa capture la plus proche)
+        seen.add (t.id);
+        const auto sim = row["similarity"];
+        if (sim.isDouble() || sim.isInt() || sim.isInt64())
+        {
+            double v = (double) sim;
+            if (v > 1.0 && v <= 100.0) v /= 100.0;
+            if (v >= 0.0 && v <= 1.0) t.match = (float) v;
+        }
+        t.model = row["model"];
+        got.add (t);
+    }
+    {
+        const juce::ScopedLock sl (lock);
+        auto& l = lists[bySound];
+        l.tones = got; l.page = 1; l.totalPages = 1; l.total = got.size();
+        l.loading = false; l.loaded = true; l.error.clear();
+        for (auto& g : got) remoteDates.set (g.id, g.updatedAt);
+        sound.busy = false; sound.done = true; sound.stage.clear(); sound.error.clear();
+    }
+    changed();
+}
+
+// ---------------------------------------------------------------- ecoute avant chargement
+Audition Client::getAudition() const { const juce::ScopedLock sl (lock); return aud; }
+
+void Client::stopAudition()
+{
+    { const juce::ScopedLock sl (lock); const auto serial = aud.serial + 1; aud = {}; aud.serial = serial; }
+    changed();
+}
+
+void Client::audition (const Tone& t)
+{
+    juce::uint32 serial = 0;
+    {
+        const juce::ScopedLock sl (lock);
+        serial = aud.serial + 1;
+        aud = {};
+        aud.serial = serial;
+        aud.toneId = t.id;
+        aud.title = t.title;
+        aud.loading = true;
+    }
+    changed();
+    pool.addJob ([this, t, serial] { runAudition (t, serial); });
+}
+
+void Client::runAudition (Tone t, juce::uint32 serial)
+{
+    auto current = [this, serial] { const juce::ScopedLock sl (lock); return aud.serial == serial; };
+    auto fail = [this, serial, &t] (const juce::String& e)
+    {
+        logLine ("audition " + t.id + " : " + e);
+        { const juce::ScopedLock sl (lock); if (aud.serial == serial) { aud.loading = false; aud.error = e; } }
+        changed();
+    };
+    // la capture a ecouter : celle trouvee par la recherche par le son, sinon la meilleure du tone (A2 d'abord)
+    juce::var pick = t.model;
+    if (str (pick["model_url"]).isEmpty())
+    {
+        bool any = false;
+        const auto models = fetchModels (t.id, any);
+        if (! any) { fail ("TONE3000 is not reachable"); return; }
+        for (auto& m : models)
+        {
+            const auto a = archOf (m);
+            if (str (m["model_url"]).isEmpty()) continue;
+           #if IMPULSE_IR_AUDITION
+            if (a.isNotEmpty()) continue;                         // Impulse : les IR seulement
+            if (pick.isVoid() || str (pick["name"]).compareNatural (str (m["name"])) > 0) pick = m;
+           #else
+            if (a.isEmpty()) continue;                            // Ampire : les captures seulement
+            if (pick.isVoid() || archRank (a) > archRank (archOf (pick))
+                || (archRank (a) == archRank (archOf (pick)) && str (pick["name"]).compareNatural (str (m["name"])) > 0)) pick = m;
+           #endif
+        }
+    }
+    if (str (pick["model_url"]).isEmpty()) { fail ("Nothing to listen to in this tone"); return; }
+    if (! current()) return;
+
+    const auto dir = CaptureLibrary::settingsDir().getChildFile ("Audition");
+    dir.createDirectory();
+    for (auto& old : dir.findChildFiles (juce::File::findFiles, false)) old.deleteFile();
+    auto name = safeName (str (pick["name"]).isNotEmpty() ? str (pick["name"]) : t.title);
+    if (name.isEmpty()) name = "audition";
+    const auto target = dir.getChildFile (name + extensionFor (pick));
+    const auto part = dir.getChildFile (".part-audition");
+    bool ok = false;
+    for (int attempt = 0; attempt < 2 && ! ok && ! quitting && current(); ++attempt)
+    {
+        int status = 0;
+        juce::String e;
+        part.deleteFile();
+        {
+            juce::FileOutputStream os (part);
+            if (os.openedOk() && httpRequest ("GET", str (pick["model_url"]), "Authorization: Bearer " + accessToken() + "\r\n", {}, status, os, e, &quitting)
+                && status >= 200 && status < 300)
+            { os.flush(); ok = ! os.getStatus().failed() && os.getPosition() > 0; }
+        }
+        if (status == 401) refreshToken();
+    }
+    if (! ok) { part.deleteFile(); fail ("Download failed"); return; }
+    target.deleteFile();
+    part.moveFileTo (target);
+    {
+        const juce::ScopedLock sl (lock);
+        if (aud.serial != serial) { target.deleteFile(); return; }
+        aud.loading = false;
+        aud.file = target;
+    }
+    changed();
+}
+
+// ---------------------------------------------------------------- tones synchronises
 void Client::runSync (Tone t, juce::String folderName)
 {
     auto fail = [this, &t] (const juce::String& e)
@@ -802,27 +1151,8 @@ void Client::runSync (Tone t, juce::String folderName)
     // tone a jour + liste des captures
     const auto tv = apiGet ("/tones/" + t.id);
     if (tv.isObject()) t = Tone::fromVar (tv);
-    // captures du tone : sans parametre, l'API ne renvoie pas les A2 ; on interroge donc chaque architecture
-    // (sans parametre pour les IR et les A1 / custom, puis architecture=2) et on fusionne par id
-    juce::Array<juce::var> models;
-    juce::StringArray seen;
     bool anyAnswer = false;
-    for (auto arch : { "", "2", "1", "custom" })
-    {
-        for (int page = 1; page <= 20 && ! quitting; ++page)
-        {
-            int status = 0;
-            juce::String q = "/models?tone_id=" + t.id + "&page=" + juce::String (page) + "&page_size=300";
-            if (*arch != 0) q << "&architecture=" << arch;
-            const auto v = apiGet (q, &status);
-            const juce::var* arr = v.isArray() ? &v : (v["data"].isArray() ? &v["data"] : nullptr);
-            if (arr == nullptr) break;
-            anyAnswer = true;
-            for (auto& m : *arr->getArray())
-                if (! seen.contains (str (m["id"]))) { seen.add (str (m["id"])); models.add (m); }
-            if (v.isArray() || page >= (int) v["total_pages"]) break;
-        }
-    }
+    const auto models = fetchModels (t.id, anyAnswer);
     if (! anyAnswer) { fail ("Could not read this tone from TONE3000"); return; }
     if (models.isEmpty()) { fail ("This tone has no downloadable capture"); return; }
 
