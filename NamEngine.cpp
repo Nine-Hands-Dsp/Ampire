@@ -2,7 +2,7 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #if defined(NAM_ENABLE_A2_FAST)
- #include "NAM/wavenet/a2_fast.h"
+ #include "NAM/standard/a2/model.h"       // core 0.7 : detection de la forme A2 (le calcul passe par nam-a2-engine)
 #endif
 #ifndef DEFAULT_BLOCK_SIZE
 namespace dsp { constexpr int DEFAULT_BLOCK_SIZE = 64; }
@@ -134,7 +134,7 @@ namespace
                         if (a == "LSTM") m.phaseSafe = false;
                        #if defined(NAM_ENABLE_A2_FAST)
                         int ch = 0;
-                        if (a == "WaveNet" && mo.contains ("config") && nam::wavenet::a2_fast::is_a2_shape (mo["config"], &ch)) m.isA2 = true;
+                        if (a == "WaveNet" && mo.contains ("config") && nam::a2::is_a2_shape (mo["config"], &ch)) m.isA2 = true;
                        #endif
                     }
                 }
@@ -147,7 +147,7 @@ namespace
         {
            #if defined(NAM_ENABLE_A2_FAST)
             int ch = 0;
-            if (nam::wavenet::a2_fast::is_a2_shape (config, &ch)) { m.isA2 = true; m.family = "A2"; m.variant = ch >= 8 ? "Full" : "Lite"; return; }
+            if (nam::a2::is_a2_shape (config, &ch)) { m.isA2 = true; m.family = "A2"; m.variant = ch >= 8 ? "Full" : "Lite"; return; }
            #endif
             m.family = "A1";
             int nch = 0;

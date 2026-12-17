@@ -37,8 +37,13 @@ int main (int argc, char** argv)
             proc.processBlock (buf, mb);
         }
         if (arg (9) == "0") setP (proc, "active", 0.0f);     // rendu POWER OFF
+        for (auto kv : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("AMPIRE_SET", {}), ";", {}))
+            if (kv.contains ("=")) setP (proc, kv.upToFirstOccurrenceOf ("=", false, false).trim().toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        if (const int ew = juce::SystemStats::getEnvironmentVariable ("AMPIRE_W", {}).getIntValue(); ew > 0)   // rendu a une taille donnee
+        { ed->setSize (ew, juce::roundToInt ((float) ew * 0.4f)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300); }
         if (arg (8) == "1") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->openLibrary (0);
+        if (arg (8) == "m") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewMixForm();
         if (arg (8) == "t" || arg (8) == "s") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewLibrary (1, arg (8) == "t");
         if (arg (8).startsWith ("d")) if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get()))
         { const int dm = arg (8).getTrailingIntValue(); ae->previewLibrary ((dm >= 3 ? 0 : 1) + 10 * dm, true); }
@@ -152,6 +157,9 @@ int main (int argc, char** argv)
         AmpireProcessor proc;
         setP (proc, "oversample", (bench ? arg (5) : arg (9)).isNotEmpty() ? (bench ? arg (5) : arg (9)).getFloatValue() : 1.0f);
         setP (proc, "size", 1.0f - (bench ? arg (6) : arg (10)).getFloatValue());
+        // reglages supplementaires : AMPIRE_SET="mf_on=1;mf_sub=6;..." (valeurs reelles)
+        for (auto kv : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("AMPIRE_SET", {}), ";", {}))
+            if (kv.contains ("=")) setP (proc, kv.upToFirstOccurrenceOf ("=", false, false).trim().toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         proc.setPlayConfigDetails (2, 2, rate, block);
         proc.prepareToPlay (rate, block);
         proc.loadCaptureNow (0, juce::File (bench ? arg (2) : arg (6)));

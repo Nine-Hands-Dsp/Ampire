@@ -8,8 +8,10 @@
 // AMPIRE (NINE HANDS | DSP) : moteur de captures Neural Amp Modeler.
 //
 // Repose sur les references open source (licences MIT) :
-//  - NeuralAmpModelerCore v0.6 (Steven Atkinson) : lecture des .nam A1 / A2, chemin rapide A2,
-//    conteneurs « slimmable » (A2 Full / A2 Lite dans le meme fichier).
+//  - NeuralAmpModelerCore v0.7 (Steven Atkinson) : lecture des .nam A1 / A2, conteneurs « slimmable »
+//    (A2 Full / A2 Lite dans le meme fichier).
+//  - NAM A2 Engine (TONE3000) : les captures A2 tournent sur son moteur C SIMD (AVX2 / AVX / SSE2 / NEON),
+//    environ 6 fois plus rapide que le chemin A2 du core, meme son (NamA2Install.cpp).
 //  - AudioDSPTools : reechantillonnage Lanczos quand l'hote ne tourne pas a la frequence de la capture.
 //  - TONE3000 plugin : surechantillonnage a phases entrelacees (filtres demi-bande HIIR a phase
 //    minimale, aucune latence) et mesure de la latence / polarite propre a chaque capture.

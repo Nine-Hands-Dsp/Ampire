@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <BinaryData.h>
 
@@ -18,7 +19,8 @@ namespace MenuStyle
     // ------------------------------------------------------------------ instance partagee (polices Poppins integrees)
     inline Fonts& fonts()
     {
-        static Fonts f { Typeface::createSystemTypefaceFor (BinaryData::PoppinsRegular_ttf, BinaryData::PoppinsRegular_ttfSize),
+        // jamais detruit : liberer les polices pendant le dechargement du plugin bloquait la fermeture de REAPER
+        static Fonts& f = *new Fonts { Typeface::createSystemTypefaceFor (BinaryData::PoppinsRegular_ttf, BinaryData::PoppinsRegular_ttfSize),
                          Typeface::createSystemTypefaceFor (BinaryData::PoppinsMedium_ttf, BinaryData::PoppinsMedium_ttfSize),
                          Typeface::createSystemTypefaceFor (BinaryData::PoppinsBold_ttf, BinaryData::PoppinsBold_ttfSize) };
         return f;
@@ -238,4 +240,23 @@ namespace MenuStyle
         m.addCustomItem (9001, std::make_unique<Header> (fonts(), Badge::ofUi (ico), title, sub), nullptr, title);
         m.addSeparator();
     }
+
+    // champ de texte : son clic droit (Cut, Copy, Paste...) est le meme menu que les autres clics droits du plugin,
+    // meme taille de fenetre et de police (le menu JUCE d'origine suivait le zoom de l'interface et paraissait enorme)
+    struct TextField : public TextEditor
+    {
+        using TextEditor::TextEditor;
+        static inline std::function<LookAndFeel* (Component*)> lookFor;   // fourni par l'editeur du plugin
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (! (e.mods.isPopupMenu() && isPopupMenuEnabled())) { TextEditor::mouseDown (e); return; }
+            if (! hasKeyboardFocus (false)) grabKeyboardFocus();
+            PopupMenu m;
+            addPopupMenuItems (m, &e);
+            styled (m, lookFor ? lookFor (this) : nullptr);
+            Component::SafePointer<TextField> sp (this);
+            m.showMenuAsync (PopupMenu::Options(), [sp] (int r) { if (sp != nullptr && r != 0) sp->performPopupMenuAction (r); });
+        }
+        void mouseUp (const MouseEvent& e) override { if (! (e.mods.isPopupMenu() && isPopupMenuEnabled())) TextEditor::mouseUp (e); }
+    };
 }

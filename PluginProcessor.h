@@ -5,6 +5,7 @@
 #include <vector>
 #include "NamEngine.h"
 #include "CaptureLibrary.h"
+#include "MixFormDsp.h"
 
 // ============================================================================
 // AMPIRE : chargeur d'une capture Neural Amp Modeler (A1 et A2), guitare et basse.
@@ -232,6 +233,7 @@ private:
     static void setHighPass (Biquad&, double fc, double q, double sr);
     static void setLowPass (Biquad&, double fc, double q, double sr);
     struct Smooth2 { float a = 0, b = 0, k = 0.01f; void set (float v) { a = b = v; } float next (float t) { a += k * (t - a); b += k * (a - b); return b; } };
+    mixform::Processor mixForm;                            // MixForm (apres OUTPUT)
     Biquad eqLow, eqMid, eqHigh, cutHp, cutLp;            // tone stack NAM + filtres de sortie
     float eqState[3] { -1.0f, -1.0f, -1.0f };
     float lastLow = -1.0f, lastHigh = -1.0f;

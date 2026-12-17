@@ -140,6 +140,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayou
         AudioParameterFloatAttributes().withLabel ("Hz").withStringFromValueFunction ([] (float v, int) { return v <= 20.5f ? String ("Off") : String ((int) std::lround (v)); })));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "highcut", 1 }, "High cut", highR, 20000.0f,
         AudioParameterFloatAttributes().withLabel ("Hz").withStringFromValueFunction ([] (float v, int) { return v >= 19900.0f ? String ("Off") : String ((int) std::lround (v)); })));
+    mixform::addParameters (p);                  // MixForm (panneau du bouton MixForm)
     return { p.begin(), p.end() };
 }
 
@@ -157,6 +158,7 @@ AmpireProcessor::AmpireProcessor()
     pOutput = P ("output"); pSize = P ("size"); pTone = P ("tonestack");
     pNorm = P ("outmode"); pCalIn = P ("calin"); pCalLevel = P ("callevel"); pOversample = P ("oversample");
     pLowCut = P ("lowcut"); pHighCut = P ("highcut"); pInputSel = P ("inputsel");
+    mixForm.attach (apvts);
     for (int i = 0; i < numParamLearn; ++i)
     {
         queuedPtr[i] = apvts.getRawParameterValue (learnDef (i).id);
@@ -237,6 +239,7 @@ void AmpireProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     const bool changed = std::abs (newRate - hostRate) > 0.5 || newBlock > maxBlock || live[0].cur == nullptr;
     hostRate = newRate;
     maxBlock = juce::jmax (newBlock, changed ? newBlock : maxBlock);
+    mixForm.prepare (hostRate);
 
     // voix reconstruites tout de suite (l'audio est arrete) : jamais de capture a la mauvaise frequence
     if (changed)
@@ -400,11 +403,19 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     float normDb = 0.0f, inTrimDb = 0.0f;
     {
         const auto& m = slotMetaRt[0];
-        const bool hl = m.hasLoudness.load (std::memory_order_relaxed), ho = m.hasOutputLevel.load (std::memory_order_relaxed);
+        // metadonnees aberrantes (comme le plugin TONE3000 0.0.14) : sonie hors de -100..0 dB ou niveau de sortie
+        // calibre hors de -60..+60 dB -> ignorees (sinon un fichier mal renseigne peut sortir a +40 dB)
         const float loud = m.loudness.load (std::memory_order_relaxed);
+        const float outLv = m.outputLevel.load (std::memory_order_relaxed);
+        const bool hl = m.hasLoudness.load (std::memory_order_relaxed) && std::isfinite (loud) && loud >= -100.0f && loud <= 0.0f;
+        const bool ho = m.hasOutputLevel.load (std::memory_order_relaxed) && std::isfinite (outLv) && outLv >= -60.0f && outLv <= 60.0f;
         if (outMode == 1 && hl) normDb = kTargetLoudness - loud;
-        else if (outMode == 2) normDb = ho ? m.outputLevel.load (std::memory_order_relaxed) - calLevel : (hl ? kTargetLoudness - loud : 0.0f);
-        if (calIn && m.hasInputLevel.load (std::memory_order_relaxed)) inTrimDb = calLevel - m.inputLevel.load (std::memory_order_relaxed);
+        else if (outMode == 2) normDb = ho ? outLv - calLevel : (hl ? kTargetLoudness - loud : 0.0f);
+        if (calIn && m.hasInputLevel.load (std::memory_order_relaxed))
+        {
+            const float inLv = m.inputLevel.load (std::memory_order_relaxed);
+            if (std::isfinite (inLv) && inLv >= -60.0f && inLv <= 60.0f) inTrimDb = calLevel - inLv;
+        }
     }
     const float tCap = dbToGain (normDb), trim = dbToGain (inTrimDb);
     const float tIn  = dbToGain (pInput->load (std::memory_order_relaxed));
@@ -498,13 +509,18 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         float* oR = nOut > 1 ? buffer.getWritePointer (1, start) : nullptr;
         for (int i = 0; i < n; ++i)
         {
-            const float g = smOut.next (tOut), act = smActive.next (tAct);
             float s = y[i];
             if (useHp) s = cutHp.process (s, 0);
             if (useLp) s = cutLp.process (s, 0);
             const float d = s - dcX[0] + dcR * dcY[0];
             dcX[0] = s; dcY[0] = d;
-            const float v = d * g;
+            y[i] = d * smOut.next (tOut);
+        }
+        mixForm.process (y, n);                      // MixForm : mise en forme apres l'ampli (apres OUTPUT)
+        for (int i = 0; i < n; ++i)
+        {
+            const float act = smActive.next (tAct);
+            const float v = y[i];
             const float l = bypassDry.getSample (0, i) + act * (v - bypassDry.getSample (0, i));
             const float r = bypassDry.getSample (1, i) + act * (v - bypassDry.getSample (1, i));
             if (oR != nullptr) { oL[i] = l; oR[i] = r; }
@@ -939,6 +955,7 @@ void AmpireProcessor::setStateInformation (const void* data, int size)
     presetName = xml->getStringAttribute ("preset");
     presetSnapshot = xml->hasAttribute ("snap") ? xml->getStringAttribute ("snap") : snapshotString();
     uiScaleIdx = juce::jlimit (-1, 2, xml->getIntAttribute ("uiScale", -1));
+    uiScaleIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
     stackOn = xml->getIntAttribute ("stack", 0) != 0;
     if (xml->hasAttribute ("accent")) accentColour = 0xff000000u | (juce::uint32) xml->getStringAttribute ("accent").getHexValue64();
     const juce::File lf (xml->getStringAttribute ("lastFolder"));
