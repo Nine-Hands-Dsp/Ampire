@@ -156,30 +156,35 @@ def led_cells(x0, lit_db=None, peak_db=None, colour=(1.0, 0.50, 0.08), sat=(1.0,
 # (LEDs eteintes : dessinees par le plugin, a la couleur choisie)
 
 # ---------------------------------------------------------------- 3. boutons poussoirs plastique (45FF00)
+# design v006 : navigation (45FF00) descendue a y 417, boutons MixForm (7ABC5E) au-dessus, meme traitement
 BTN = [(3114, "bibliotheque"), (3268, "precedent"), (3422, "suivant")]
-BY, BS, BR = 312.5, 120.0, 13.05
-for bx, _ in BTN:
+BY, BS, BR = 417.0, 120.0, 13.05
+# maquette Reloaded v006 (6 dec. 2026) : le bouton MixForm est coupe en deux, MARCHE / ARRET (120 x 120) puis MixForm (274 x 120)
+MFPOW = (3114.0, 263.0, 120.0, 120.0)                                             # x, y, largeur, hauteur
+MIXF = (3268.0, 263.0, 274.0, 120.0)
+BOXES = [(bx, BY, BS, BS) for bx, _ in BTN] + [MFPOW, MIXF]
+for bx, by, bw_, bh_ in BOXES:
     pad = 40
-    X0, Y0, X1, Y1 = int(bx - pad), int(BY - pad), int(bx + BS + pad), int(BY + BS + pad)
+    X0, Y0, X1, Y1 = int(bx - pad), int(by - pad), int(bx + bw_ + pad), int(by + bh_ + pad)
     X, Y = xx[Y0:Y1, X0:X1], yy[Y0:Y1, X0:X1]
     sub = img[Y0:Y1, X0:X1]
     # trou dans la facade (jeu de 5 px) : paroi + fond sombre
-    dh = -rr_sdf(bx - 5, BY - 5, BS + 10, BS + 10, BR + 5, X, Y)
+    dh = -rr_sdf(bx - 5, by - 5, bw_ + 10, bh_ + 10, BR + 5, X, Y)
     hole = np.clip(dh + 0.5, 0, 1)
     sub[..., :3] = sub[..., :3] * (1 - hole[..., None]) + np.array([0.012, 0.012, 0.014]) * hole[..., None]
     # capuchon : bevel rond convexe de 14 px, face superieure legerement bombee
-    dc = -rr_sdf(bx, BY, BS, BS, BR, X, Y)
+    dc = -rr_sdf(bx, by, bw_, bh_, BR, X, Y)
     capm = np.clip(dc + 0.5, 0, 1)
     sh = blur(shift(capm, 7, 7), 6.0)                                               # ombre du capuchon dans le trou
     sub[..., :3] *= (1 - 0.85 * sh * hole)[..., None]
     bw = 14.0
     uu = np.clip(dc / bw, 1e-3, 1)
     s = np.where(dc < bw, (1 - uu) / np.sqrt(np.maximum(1 - (1 - uu) ** 2, 1e-4)) * 0.55, 0)
-    s = np.minimum(s, 4.0) + 0.06 * (1 - np.clip(dc / (BS / 2), 0, 1))           # legere bosse au centre
+    s = np.minimum(s, 4.0) + 0.06 * (1 - np.clip(dc / (min (bw_, bh_) / 2), 0, 1))           # legere bosse au centre
     gx_, gy_ = grad(dc)
     nx_, ny_ = -s * gx_, -s * gy_; nn_ = np.sqrt(nx_ ** 2 + ny_ ** 2 + 1)
     f_, sp_ = shade(nx_ / nn_, ny_ / nn_, 1 / nn_, amb=0.45, kd=0.55, ks=0.22, p=10)
-    t = (Y - BY) / BS
+    t = (Y - by) / bh_
     plast = np.array([0.20, 0.204, 0.215]) * (1.08 - 0.16 * t)[..., None]
     grain = np.random.default_rng(int(bx)).normal(0, 0.006, X.shape)
     capc = plast * f_[..., None] + sp_[..., None] * 0.55 + grain[..., None]
@@ -257,6 +262,13 @@ over(img, txt[..., :3], ta * 0.97)
 # icones posees sur les boutons
 icons_svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3600 1440" width="3600" height="1440" color="#E6E7E8">']
 for bx, n in BTN: icons_svg.append('<g transform="translate(%g %g)">%s</g>' % (bx, BY, ICON[n]))
+# libelle du bouton MixForm (Orbitron 48 px, place comme sur la maquette v006)
+# police : assets/design/v006/Orbitron-Regular.ttf (a installer dans les polices du systeme avant de lancer le script)
+icons_svg.append('<text x="3405" y="337.4" text-anchor="middle" font-family="Orbitron" font-size="48" fill="currentColor">MixForm</text>')
+# icone marche / arret de MixForm (trace de la maquette Reloaded v006)
+icons_svg.append('<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-miterlimit="10">'
+                 '<path d="m3157.84,306.49c-5.55,4.63-9.08,11.59-9.08,19.39,0,13.94,11.3,25.24,25.24,25.24s25.24-11.3,25.24-25.24c0-7.79-3.53-14.76-9.08-19.39"/>'
+                 '<line x1="3174" y1="294.88" x2="3174" y2="322.75"/></g>')
 icons_svg.append('</svg>')
 ic = svg_raster("".join(icons_svg), W, H)
 img[..., :3] *= (1 - blur(shift(ic[..., 3], 1.2, 1.2), 1.0) * 0.5)[..., None]

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3600 1440">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        font-family: Orbitron-Regular, Orbitron;
+        font-size: 52px;
+        font-variation-settings: 'wght' 400;
+      }
+
+      .cls-2 {
+        letter-spacing: 0em;
+      }
+
+      .cls-3 {
+        fill: #7abc5e;
+      }
+
+      .cls-3, .cls-4 {
+        stroke-width: 0px;
+      }
+
+      .cls-5 {
+        letter-spacing: 0em;
+      }
+
+      .cls-6 {
+        letter-spacing: -.04em;
+      }
+
+      .cls-4 {
+        fill: #45ff00;
+      }
+    </style>
+  </defs>
+  <g id="Layer_12" data-name="Layer 12">
+    <g>
+      <rect class="cls-4" x="3422" y="417" width="120" height="120" rx="13.05" ry="13.05"/>
+      <rect class="cls-4" x="3268" y="417" width="120" height="120" rx="13.05" ry="13.05"/>
+      <rect class="cls-4" x="3114" y="417" width="120" height="120" rx="13.05" ry="13.05"/>
+    </g>
+    <rect class="cls-3" x="3114" y="263" width="428" height="120" rx="13.05" ry="13.05"/>
+  </g>
+  <g id="Layer_14" data-name="Layer 14">
+    <text class="cls-1" transform="translate(3206.27 338.86)"><tspan x="0" y="0">M</tspan><tspan class="cls-6" x="48.26" y="0">i</tspan><tspan class="cls-5" x="56.94" y="0">xF</tspan><tspan class="cls-2" x="130.52" y="0">o</tspan><tspan x="165.98" y="0">rm</tspan></text>
+  </g>
+</svg>

@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.2.2"
+VERSION = "1.2.11"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -37,70 +37,86 @@ def shot(n):
     im.paste(im.crop((im.width - 2 * g - 8, im.height - g, im.width - g - 8, im.height)), (im.width - g, im.height - g))
     im.paste(im.crop((im.width - g, im.height - 2 * g - 8, im.width, im.height - g - 8)), (im.width - g, im.height - 2 * g))
     return im
-main = shot("main.png")
-k = main.width / 3600.0
-def crop_d(im, box): return im.crop(tuple(int(round(v * k)) for v in box))
-def save(im, n): p = os.path.join(TMP, n); im.save(p); return p
+# Captures completes (main.png present) : tout est recalcule. Sinon (mise a jour d'un seul ecran) : les images deja
+# fabriquees de tools/manual_assets sont reprises, et seuls les ecrans fournis (t3k, t3kconnect, mixform) sont lus.
+FULL = os.path.exists(os.path.join(SHOTS, "main.png"))
+if FULL:
+    main = shot("main.png")
+    k = main.width / 3600.0
+    def crop_d(im, box): return im.crop(tuple(int(round(v * k)) for v in box))
+    def save(im, n): p = os.path.join(TMP, n); im.save(p); return p
 
-# capture annotee
-KX = [600, 1000, 1400, 1800, 2200, 2600]
-marks = [(1, 1500, 300), (2, 2950, 270), (3, 3174, 268), (4, 3328, 268), (5, 3482, 268), (6, 135, 1392), (7, 3465, 1392)] + \
-        [(8 + i, x, 1200) for i, x in enumerate(KX)] + [(14, 2954, 1300), (15, 3174, 1300)]
-ann = main.copy(); dr = ImageDraw.Draw(ann)
-fnt = ImageFont.truetype(os.path.join(ROOT, "assets", "Poppins-Bold.ttf"), 24)
-for n, x, y in marks:
-    cx, cy, r = x * k, y * k, 19
-    dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255), outline=(232, 112, 26), width=4)
-    dr.text((cx, cy + 1), str(n), font=fnt, fill=(27, 26, 25), anchor="mm")
-annotated = save(ann, "ampire_annotated.png")
+    # capture annotee
+    KX = [600, 1000, 1400, 1800, 2200, 2600]
+    marks = [(1, 1500, 300), (2, 2950, 270), (3, 3114, 263), (4, 3114, 417), (5, 3268, 417), (6, 3422, 417), (7, 135, 1392), (8, 3465, 1392)] + \
+            [(9 + i, x, 1200) for i, x in enumerate(KX)] + [(15, 2954, 1300), (16, 3174, 1300)]
+    ann = main.copy(); dr = ImageDraw.Draw(ann)
+    fnt = ImageFont.truetype(os.path.join(ROOT, "assets", "Poppins-Bold.ttf"), 24)
+    for n, x, y in marks:
+        cx, cy, r = x * k, y * k, 19
+        dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255), outline=(232, 112, 26), width=4)
+        dr.text((cx, cy + 1), str(n), font=fnt, fill=(27, 26, 25), anchor="mm")
+    annotated = save(ann, "ampire_annotated.png")
 
-# bibliotheque (dossier d'exemple aux noms neutres) et onglet TONE3000
-lib = shot("lib.png")
-lib_img = save(lib, "ampire_library.png")
-t3k_img = save(shot("t3k.png"), "ampire_t3k.png")
-t3kc_img = save(shot("t3kconnect.png"), "ampire_t3k_connect.png")
+    # bibliotheque (dossier d'exemple aux noms neutres) et onglet TONE3000
+    lib = shot("lib.png")
+    lib_img = save(lib, "ampire_library.png")
+    t3k_img = save(shot("t3k.png"), "ampire_t3k.png")
+    mf_img = save(shot("mixform.png"), "ampire_mixform.png")
+    t3kc_img = save(shot("t3kconnect.png"), "ampire_t3k_connect.png")
 
-gap = 14
-def strip(parts, name):
-    s = Image.new("RGB", (sum(p.width for p in parts) + gap * (len(parts) - 1), max(p.height for p in parts)), (255, 255, 255))
-    x = 0
-    for p in parts: s.paste(p, (x, 0)); x += p.width + gap
-    return save(s, name)
-box_sw = (2830, 640, 3300, 1215)
-sw_img = strip([crop_d(shot("poweroff.png"), box_sw), crop_d(main, box_sw), crop_d(shot("stackon.png"), box_sw)], "ampire_switches.png")
-box_a2 = (2395, 650, 2850, 1110)
-a2_img = strip([crop_d(main, box_a2), crop_d(shot("ladder.png"), box_a2)], "ampire_a2size.png")
-lcd_img = save(crop_d(main, (40, 195, 3100, 555)), "ampire_screen.png")
-box_m = (40, 555, 300, 1365)
-meter_img = strip([crop_d(main, box_m), crop_d(main, (3300, 555, 3560, 1365))], "ampire_meters.png")
-menu_img = save(Image.open(os.path.join(SHOTS, "menu.png")).convert("RGB"), "ampire_menu.png")
+    gap = 14
+    def strip(parts, name):
+        s = Image.new("RGB", (sum(p.width for p in parts) + gap * (len(parts) - 1), max(p.height for p in parts)), (255, 255, 255))
+        x = 0
+        for p in parts: s.paste(p, (x, 0)); x += p.width + gap
+        return save(s, name)
+    box_sw = (2830, 640, 3300, 1215)
+    sw_img = strip([crop_d(shot("poweroff.png"), box_sw), crop_d(main, box_sw), crop_d(shot("stackon.png"), box_sw)], "ampire_switches.png")
+    box_a2 = (2395, 650, 2850, 1110)
+    a2_img = strip([crop_d(main, box_a2), crop_d(shot("ladder.png"), box_a2)], "ampire_a2size.png")
+    lcd_img = save(crop_d(main, (40, 195, 3100, 555)), "ampire_screen.png")
+    box_m = (40, 555, 300, 1365)
+    meter_img = strip([crop_d(main, box_m), crop_d(main, (3300, 555, 3560, 1365))], "ampire_meters.png")
+    menu_img = save(Image.open(os.path.join(SHOTS, "menu.png")).convert("RGB"), "ampire_menu.png")
 
-# couverture : facade detouree (rectangle arrondi du boitier), reflet au sol, halo orange tres doux
-cut = main.convert("RGBA")
-W_, H_ = cut.size; rr = 43.54 * k
-yy, xx = np.mgrid[0:H_, 0:W_].astype(np.float64)
-qx = np.abs(xx + 0.5 - W_ / 2) - (W_ / 2 - rr); qy = np.abs(yy + 0.5 - H_ / 2) - (H_ / 2 - rr)
-sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rr
-a = np.asarray(cut).copy(); a[..., 3] = (np.clip(0.5 - sd, 0, 1) * 255).astype(np.uint8)
-# coin bas-droit : la poignee de redimensionnement de la fenetre n'est pas sur la facade
-cut = Image.fromarray(a, "RGBA")
-cw, ch = cut.size
-pad = int(cw * 0.10)
-canvas = Image.new("RGBA", (cw + 2 * pad, pad + int(ch * 1.30)), (0, 0, 0, 255))
-yy, xx = np.mgrid[0:canvas.height, 0:canvas.width].astype(np.float64)
-gcx, gcy = canvas.width / 2, pad + ch * 0.45
-glow = np.exp(-(((xx - gcx) / (cw * 0.58)) ** 2 + ((yy - gcy) / (ch * 0.70)) ** 2)) * 30
-edge = np.clip(np.minimum.reduce([xx, canvas.width - 1 - xx, yy, canvas.height - 1 - yy]) / (pad * 0.9), 0, 1)
-glow *= edge ** 2
-canvas = Image.alpha_composite(canvas, Image.fromarray(np.dstack([glow * 0.95, glow * 0.45, glow * 0.12, np.full_like(glow, 255)]).astype(np.uint8), "RGBA"))
-refl = cut.transpose(Image.FLIP_TOP_BOTTOM); ra = np.array(refl).astype(np.float64)
-ra[..., 3] *= (np.clip(1 - np.arange(refl.height) / (refl.height * 0.22), 0, 1) ** 1.6 * 0.22)[:, None]
-canvas.alpha_composite(Image.fromarray(ra.astype(np.uint8), "RGBA"), (pad, pad + ch + 6))
-canvas.alpha_composite(cut, (pad, pad))
-COVER_PAD, COVER_W, COVER_H = pad, cw, ch
-cover = save(canvas.convert("RGB"), "ampire_cover_cutout.png")
-os.makedirs(MA, exist_ok=True)
-for p in (annotated, lib_img, sw_img, a2_img, lcd_img, meter_img, menu_img, cover): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
+    # couverture : facade detouree (rectangle arrondi du boitier), reflet au sol, halo orange tres doux
+    cut = main.convert("RGBA")
+    W_, H_ = cut.size; rr = 43.54 * k
+    yy, xx = np.mgrid[0:H_, 0:W_].astype(np.float64)
+    qx = np.abs(xx + 0.5 - W_ / 2) - (W_ / 2 - rr); qy = np.abs(yy + 0.5 - H_ / 2) - (H_ / 2 - rr)
+    sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rr
+    a = np.asarray(cut).copy(); a[..., 3] = (np.clip(0.5 - sd, 0, 1) * 255).astype(np.uint8)
+    # coin bas-droit : la poignee de redimensionnement de la fenetre n'est pas sur la facade
+    cut = Image.fromarray(a, "RGBA")
+    cw, ch = cut.size
+    pad = int(cw * 0.10)
+    canvas = Image.new("RGBA", (cw + 2 * pad, pad + int(ch * 1.30)), (0, 0, 0, 255))
+    yy, xx = np.mgrid[0:canvas.height, 0:canvas.width].astype(np.float64)
+    gcx, gcy = canvas.width / 2, pad + ch * 0.45
+    glow = np.exp(-(((xx - gcx) / (cw * 0.58)) ** 2 + ((yy - gcy) / (ch * 0.70)) ** 2)) * 30
+    edge = np.clip(np.minimum.reduce([xx, canvas.width - 1 - xx, yy, canvas.height - 1 - yy]) / (pad * 0.9), 0, 1)
+    glow *= edge ** 2
+    canvas = Image.alpha_composite(canvas, Image.fromarray(np.dstack([glow * 0.95, glow * 0.45, glow * 0.12, np.full_like(glow, 255)]).astype(np.uint8), "RGBA"))
+    refl = cut.transpose(Image.FLIP_TOP_BOTTOM); ra = np.array(refl).astype(np.float64)
+    ra[..., 3] *= (np.clip(1 - np.arange(refl.height) / (refl.height * 0.22), 0, 1) ** 1.6 * 0.22)[:, None]
+    canvas.alpha_composite(Image.fromarray(ra.astype(np.uint8), "RGBA"), (pad, pad + ch + 6))
+    canvas.alpha_composite(cut, (pad, pad))
+    COVER_PAD, COVER_W, COVER_H = pad, cw, ch
+    cover = save(canvas.convert("RGB"), "ampire_cover_cutout.png")
+    os.makedirs(MA, exist_ok=True)
+    for p in (annotated, lib_img, sw_img, a2_img, lcd_img, meter_img, menu_img, cover): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
+else:
+    def reuse(n): return os.path.join(MA, n)
+    annotated, lib_img, sw_img, a2_img = reuse("ampire_annotated.png"), reuse("ampire_library.png"), reuse("ampire_switches.png"), reuse("ampire_a2size.png")
+    lcd_img, meter_img, menu_img, cover = reuse("ampire_screen.png"), reuse("ampire_meters.png"), reuse("ampire_menu.png"), reuse("ampire_cover_cutout.png")
+    def save(im, n): p = os.path.join(TMP, n); im.save(p); return p
+    t3k_img = save(shot("t3k.png"), "ampire_t3k.png")
+    mf_img = save(shot("mixform.png"), "ampire_mixform.png")
+    t3kc_img = save(shot("t3kconnect.png"), "ampire_t3k_connect.png")
+    _cw = Image.open(cover).size[0]
+    COVER_W = int(round(_cw / 1.2)); COVER_PAD = int(COVER_W * 0.10); COVER_H = int(round(COVER_W * 598 / 1494))
+for p in (t3k_img, t3kc_img, mf_img): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
 
 def img(path, width):
     im = Image.open(path); return RLImage(path, width=width, height=width * im.height / im.width)
@@ -147,15 +163,16 @@ story += [P("3. Vue d'ensemble de l'interface", "h1"), img(annotated, W), Spacer
     table([["#", "Élément", "Rôle"],
         ["1", "Écran", "Capture chargée : nom, matériel / type / son, puis format (A1 / A2, taille), fréquence, anti-repliement, calibration, ESR. Clic = bibliothèque ; déposez un .nam dessus pour le charger."],
         ["2", "Zone d'état", "CPU, fréquence du projet, anti-repliement et latence ; affiche aussi les messages (réglage modifié, MIDI Learn…)."],
-        ["3", "Bibliothèque", "Ouvre la bibliothèque de captures et l'onglet TONE3000."],
-        ["4 / 5", "Précédente / suivante", "Capture précédente / suivante du dossier (ou de la liste filtrée de la bibliothèque)."],
-        ["6 / 7", "Vu-mètres IN / OUT", "Niveau d'entrée (après INPUT) et de sortie, 48 LEDs, mémoire de crête, écrêtage."],
-        ["8", "INPUT", "Gain d'entrée, −20 à +20 dB."],
-        ["9 – 11", "BASS / MIDDLE / TREBLE", "Pile de tonalité, 0 à 10 (5 = neutre)."],
-        ["12", "OUTPUT", "Volume de sortie, −40 à +40 dB."],
-        ["13", "A2 SIZE", "Taille des captures A2 « slimmables » (LITE / FULL), ou GAIN STEP sur les conteneurs à plusieurs sous-modèles."],
-        ["14", "STACK", "Mode stack avec Impulse (REAPER), diode allumée quand il est actif."],
-        ["15", "POWER", "Ampire en marche / bypass, diode allumée en marche."]], [12 * mm, 38 * mm, W - 50 * mm]),
+        ["3", "MixForm", "Bouton marche / arrêt (à gauche) : met MixForm en service ou le coupe ; en service, son icône s'allume à la couleur des LED (réglages LED colour et LED glow). Bouton MixForm : ouvre le panneau MixForm, mise en forme du son de sortie (chapitre 4, MixForm)."],
+        ["4", "Bibliothèque", "Ouvre la bibliothèque de captures et l'onglet TONE3000."],
+        ["5 / 6", "Précédente / suivante", "Capture précédente / suivante du dossier (ou de la liste filtrée de la bibliothèque)."],
+        ["7 / 8", "Vu-mètres IN / OUT", "Niveau d'entrée (après INPUT) et de sortie, 48 LEDs, mémoire de crête, écrêtage."],
+        ["9", "INPUT", "Gain d'entrée, −20 à +20 dB."],
+        ["10 – 12", "BASS / MIDDLE / TREBLE", "Pile de tonalité, 0 à 10 (5 = neutre)."],
+        ["13", "OUTPUT", "Volume de sortie, −40 à +40 dB."],
+        ["14", "A2 SIZE", "Taille des captures A2 « slimmables » (LITE / FULL), ou GAIN STEP sur les conteneurs à plusieurs sous-modèles."],
+        ["15", "STACK", "Mode stack avec Impulse (REAPER), diode allumée quand il est actif."],
+        ["16", "POWER", "Ampire en marche / bypass, diode allumée en marche."]], [12 * mm, 38 * mm, W - 50 * mm]),
     P("Clic droit n'importe où sur l'interface : menu des réglages (chapitre 9).", "small"),
     PageBreak()]
 
@@ -193,6 +210,14 @@ story += [P("4. Captures, bibliothèque et TONE3000", "h1"),
               "<b>Versions</b> (à droite) : <b>Best</b> (par défaut) ne garde qu'une version de chaque capture, A2 sinon A1 ; ou <b>A2 only</b>, <b>A1 only</b>, <b>Custom only</b>, <b>All versions</b>. Les IR sont toujours gardées.",
               "<b>Rangement</b> (le même que NAMMAN) : <b>&lt;dossier&gt;/&lt;catégorie&gt;/&lt;nom du tone&gt;/</b> avec un fichier <b>metadata.json</b> ; catégories <b>Amp_and_Cab</b>, <b>Amps</b>, <b>Pedals</b>, <b>Cabinets_IRs</b> (les IR, pour Impulse), <b>Spaces</b>, <b>Outboard</b>, <b>Experimental</b>. À une mise à jour, les anciennes versions sont déplacées dans <b>_Archive</b> : rien n'est jamais effacé.",
               "Respectez la licence de chaque tone (affichée sur sa page TONE3000). L'accès gratuit de TONE3000 est réservé à un usage non commercial."]),
+    P("MixForm", "h2"), img(mf_img, W * 0.82), P("Le panneau MixForm (MixForm en marche, SOFT CLIP sur CLEAN).", "small"),
+    P("Le bouton <b>MixForm</b> ouvre, dans la même fenêtre que la bibliothèque, un outil de mise en forme du son placé à la sortie d'Ampire (après OUTPUT). Le bouton marche / arrêt à gauche du bouton MixForm, ou la touche <b>ON</b> du panneau (en bas, sous CHARACTER), le met en marche ou le contourne (fondu sans clic) : allumée, sa barre ambre brille ; éteinte, la façade est estompée. Réglages à zéro, il ne change rien au son. Les réglages sont enregistrés avec le projet et les presets ; <b>Échap</b>, la croix ou un clic hors du cadre ferme le panneau."),
+    *bullets(["<b>RIG IN</b> : fader de gain d'entrée (−18 à +18 dB) ; <b>PICK</b> renforce (+) ou adoucit (−) l'attaque des notes ; <b>TIGHTNESS</b> resserre (+) ou épaissit (−) le grave.",
+              "<b>SUB</b> (exciter grave), <b>DEPTH</b> (bas-médiums), <b>FOCUS</b> (médiums), <b>EDGE</b> (haut-médiums), <b>SPARKLE</b> (aigus), <b>AIR</b> (exciter aigu) : ±6 dB, 0 en haut. SUB et AIR ajoutent aussi des harmoniques quand on les monte.",
+              "<b>CHARACTER</b> : de <b>VINTAGE</b> (plus chaud, aigus adoucis, légère saturation) à <b>MODERN</b> (plus de grave et d'aigu, médiums creusés), <b>NEUTRAL</b> en haut.",
+              "<b>LOW CUT</b> (10 à 500 Hz, 10 = coupé, 70 Hz au milieu) et <b>HIGH CUT</b> (2 à 20 kHz, 20 = coupé, 6,5 kHz au milieu). La pente se choisit avec l'inverseur <b>SLOPE</b> : levier en haut = <b>12 dB/oct</b>, en bas = <b>48 dB/oct</b> (la valeur choisie est en ambre). L'afficheur donne la fréquence ; <b>double-clic</b> dessus pour la taper (ex. 95 ou 7.5k), puis Entrée.",
+              "<b>RIG OUT</b> : fader de gain de sortie ; <b>SOFT CLIP</b> (quatre lentilles, celle choisie s'allume) : <b>OFF</b>, <b>CLEAN</b> (écrêtage doux), <b>TAPE A</b> et <b>TAPE B</b> (saturation de bande, B plus marquée avec une bosse dans le grave).",
+              "Potards (les mêmes que ceux d'Ampire) : glisser vers le haut / le bas, <b>Maj</b> pour un réglage fin, molette, <b>double-clic</b> = valeur par défaut ; ils tournent en continu, avec un léger flou de mouvement. Faders : glisser (Maj = fin), molette, double-clic = 0 dB. La valeur du réglage s'affiche sur la ligne d'état, à gauche de ON, puis s'efface."]),
     ]
 
 story += [P("5. Les potards", "h1"),

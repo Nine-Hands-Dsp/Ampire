@@ -1,0 +1,56 @@
+# Ampire - historique des modifications
+
+## 1.2.12 (17 dec. 2026)
+- Moteur A2 du plugin TONE3000 0.0.14 (15 dec. 2026) : les captures A2 (A2-Full et A2-Lite) tournent maintenant sur NAM A2 Engine (TONE3000, licence MIT), moteur C optimise (AVX2 + FMA, AVX ou SSE2 choisi selon le processeur, NEON sur Mac Apple Silicon). Mesures publiees par TONE3000 sur un Intel Core i5 sous Windows (MSVC) : A2-Full 6,6 fois plus rapide, A2-Lite 10 fois plus rapide que le chemin A2 de NeuralAmpModelerCore. Moins de charge processeur, donc moins de craquements avec plusieurs Ampire dans Octopus, et de la marge pour le surechantillonnage.
+- NeuralAmpModelerCore 0.6 -> 0.7.0 (meme version que le plugin TONE3000 0.0.14, avec le point d'entree qui permet de brancher ce moteur). Captures A1, LSTM et autres : inchangees.
+- Niveau de sortie : les metadonnees aberrantes d'une capture sont ignorees, comme dans le plugin TONE3000 (sonie hors de -100..0 dB, niveaux d'entree / sortie calibres hors de -60..+60 dB), au lieu de pousser le volume de facon extreme.
+
+## 1.2.11 (6 dec. 2026)
+- Panneau MixForm : les potards MixForm_4 sont remplaces par les potards d'Ampire (couronne crantee et repere qui tournent, centre d'alu brosse et reflet fixes, memes ombres que la facade d'Ampire), toujours avec flou de mouvement. Clic actif seulement sur le potard (pas sur son ombre).
+- Bouton marche / arret de MixForm : quand MixForm est en service, son icone s'allume a la couleur des LED, avec un halo dose par le reglage LED glow (Off / Low / Medium / High) ; changer LED colour ou LED glow la met a jour.
+- Croix de fermeture du panneau MixForm en nuances de gris neutres (plus de bleu).
+- Zones LOW CUT et HIGH CUT (de chaque cote de CHARACTER) descendues un peu, avec tout leur contenu.
+- Notice : numero 3 et chapitre MixForm mis a jour.
+
+## 1.2.10 (6 dec. 2026)
+- Maquette Reloaded v006 : le bouton MixForm est coupe en deux, meme style de bouton et meme decoupe dans le boitier : a gauche (120 x 120) un bouton marche / arret qui met MixForm en service ou le coupe, a droite (274 x 120) le bouton MixForm qui ouvre le panneau.
+- Notice : numero 3 de l'interface et chapitre MixForm mis a jour.
+
+## 1.2.9 (6 dec. 2026)
+- Panneau MixForm refait sur le design du MixForm autonome (facade noire, RIG IN / CHARACTER / RIG OUT, accents ambre, inverseurs photo SLOPE, SOFT CLIP a lentilles, touche ON sous CHARACTER), dans le cadre de Capture Library / TONE3000 (meme taille, croix, Echap, clic hors du cadre).
+- Potards MixForm_4 fluides : calques qui tournent en direct (nh::Knob) avec flou de mouvement, au lieu de la filmstrip de 128 images ; chaque commande ne redessine plus qu'elle-meme (avant : tout le panneau, ombres et flou compris, a chaque mouvement).
+- Textes et graduations en vectoriel dans une image en cache (construite a l'ouverture et apres un changement de taille), nette a toutes les tailles.
+- Afficheurs LOW CUT / HIGH CUT : double-clic pour taper la frequence. Ligne d'etat (valeur du reglage) a gauche de ON ; un changement de preset ne l'affiche pas.
+
+## 1.2.8 (6 dec. 2026)
+- Vu-metres IN / OUT : plus de scintillement. REAPER envoie l'audio par paquets : quand aucun paquet n'arrivait entre deux images, les LEDs retombaient puis remontaient a l'image suivante. Les vu-metres gardent maintenant la derniere valeur recue en attendant le paquet suivant (jusqu'a ~165 ms).
+
+## 1.2.7 (6 dec. 2026)
+- Potards MixForm remplaces par MixForm_4 (Knobsmith) : centre gris plus clair, index plus epais ; face du centre unie (reflet retire sur le centre, garde sur la couronne).
+
+## 1.2.6 (5 dec. 2026)
+- MixForm integre a Ampire : le bouton MixForm ouvre un panneau (meme fenetre et meme hauteur que Capture Library / TONE3000), place a la sortie d'Ampire : RIG IN (gain, PICK, TIGHTNESS), SUB / DEPTH / FOCUS / EDGE / SPARKLE / AIR, CHARACTER (Vintage.. Modern), LOW CUT / HIGH CUT (12 ou 48 dB/oct), RIG OUT (gain, SOFT CLIP Off / Clean / Tape A / Tape B), ON / OFF.
+- Potards MixForm (Knobsmith, MixForm_3) avec la face du centre unie (sans degrade).
+- Reglages MixForm enregistres avec le projet et les presets ; MixForm coupe par defaut (ne change pas le son des anciens projets).
+- Notice : section MixForm.
+
+## 1.2.5 (5 dec. 2026)
+- Design v006 : nouveau bouton MixForm au-dessus des boutons de navigation (meme plastique, meme biseau, meme decoupe dans le boitier ; libelle Orbitron 48 px). Il ouvre un menu provisoire qui sera relie a MixForm plus tard.
+- Boutons bibliotheque / capture precedente / suivante descendus, design inchange.
+- Notice mise a jour (numeros de l'interface).
+
+## 1.2.4 (30 nov. 2026)
+- Fermeture de REAPER : Ampire ne bloque plus la fin du processus. Ses polices et menus ne sont plus liberes pendant le dechargement du plugin (c'est ce qui bloquait REAPER, en plus des connexions TONE3000 corrigees en 1.2.2).
+
+## 1.2.3 (30 nov. 2026)
+- Clic droit dans les champs de texte (recherche de la bibliothèque, noms de dossiers, code couleur, nom de preset) : même menu que les autres clics droits d'Ampire, même taille de fenêtre et de police (avant : menu agrandi par le zoom de l'interface).
+- Taille de la fenetre : a chaque ouverture d'un projet, d'une chaine ou d'un preset, la fenetre s'ouvre a la taille par defaut choisie (clic droit > Plugin size > Default size). Une taille choisie pour une seule fenetre reste valable jusqu'a la fermeture de REAPER.
+
+## 1.2.2 (16 nov. 2026)
+- Fermeture propre : les requêtes TONE3000 en cours sont interrompues à la fermeture du plugin (REAPER ne restait plus bloqué en mémoire).
+
+## 1.2.1 (16 nov. 2026)
+- Molette : défilement de la colonne sous la souris, sans fenêtre flottante (plus de débordement ni d'en-tête qui disparaît ; sur macOS la bibliothèque ne passe plus derrière le DAW).
+
+## 1.1.x (nov. 2026)
+- Bibliothèque de captures (3 colonnes), onglet TONE3000 (API officielle, synchronisation, Re-sync), survol des noms longs, suppression avec confirmation, barres de défilement à la souris.

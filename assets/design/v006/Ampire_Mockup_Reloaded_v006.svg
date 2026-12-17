@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3600 1440">
+  <defs>
+    <style>
+      .cls-1 {
+        letter-spacing: -.03em;
+      }
+
+      .cls-2 {
+        fill: none;
+        stroke: #fff;
+        stroke-linecap: round;
+        stroke-miterlimit: 10;
+        stroke-width: 6px;
+      }
+
+      .cls-3 {
+        fill: #7abc5e;
+        stroke-width: 0px;
+      }
+
+      .cls-4 {
+        fill: #fff;
+        font-family: MyriadConceptRoman-Regular, 'Myriad Variable Concept';
+        font-size: 52px;
+        font-variation-settings: 'wght' 400, 'wdth' 100;
+      }
+
+      .cls-5 {
+        letter-spacing: 0em;
+      }
+
+      .cls-6 {
+        letter-spacing: .01em;
+      }
+    </style>
+  </defs>
+  <g id="Layer_12" data-name="Layer 12">
+    <rect class="cls-3" x="3114" y="263" width="120" height="120" rx="13.05" ry="13.05"/>
+    <rect class="cls-3" x="3268" y="263" width="274" height="120" rx="13.05" ry="13.05"/>
+  </g>
+  <g id="Layer_14" data-name="Layer 14">
+    <text class="cls-4" transform="translate(3309.24 338.86)"><tspan class="cls-6" x="0" y="0">M</tspan><tspan x="42.43" y="0">ix</tspan><tspan class="cls-1" x="78.67" y="0">F</tspan><tspan x="102.39" y="0">o</tspan><tspan class="cls-5" x="130.93" y="0">r</tspan><tspan x="148.15" y="0">m</tspan></text>
+  </g>
+  <g id="Layer_15" data-name="Layer 15">
+    <g>
+      <path class="cls-2" d="m3157.84,306.49c-5.55,4.63-9.08,11.59-9.08,19.39,0,13.94,11.3,25.24,25.24,25.24s25.24-11.3,25.24-25.24c0-7.79-3.53-14.76-9.08-19.39"/>
+      <line class="cls-2" x1="3174" y1="294.88" x2="3174" y2="322.75"/>
+    </g>
+  </g>
+</svg>

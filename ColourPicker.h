@@ -1,4 +1,5 @@
 #pragma once
+#include "MenuStyle.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "WigaWindowSize.h"
 
@@ -280,7 +281,7 @@ private:
     juce::String plugin;
     int drag = -1, hoverUser = -1;
     juce::Array<juce::uint32> user;
-    juce::TextEditor hex;
+    MenuStyle::TextField hex;
     bool hexEdited = false;
 
     juce::Rectangle<float> R (float x, float y, float w, float h) const { return { x * k, y * k, w * k, h * k }; }

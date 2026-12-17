@@ -6,13 +6,20 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "" FORCE)   # std::filesystem (NAM Core)
 endif()
 
-project(WigaAmpire VERSION 1.2.2)
+project(WigaAmpire VERSION 1.2.12)
 
 option(AMPIRE_TOOLS "Build the Linux render / test tools" OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
+# Compilation locale hors ligne : dependances fournies dans _deps (aucun telechargement)
+if(NOT DEFINED JUCE_LOCAL_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/_deps/JUCE/CMakeLists.txt")
+  set(JUCE_LOCAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/_deps/JUCE")
+endif()
+if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_NAMCORE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/_deps/NeuralAmpModelerCore/NAM")
+  set(FETCHCONTENT_SOURCE_DIR_NAMCORE "${CMAKE_CURRENT_SOURCE_DIR}/_deps/NeuralAmpModelerCore")
+endif()
 if(DEFINED JUCE_LOCAL_DIR)
   add_subdirectory(${JUCE_LOCAL_DIR} juce)
 else()
@@ -27,13 +34,24 @@ endif()
 # Sous-modules inclus (Eigen, AudioDSPTools). Hors ligne : -DFETCHCONTENT_SOURCE_DIR_NAMCORE=<clone local>
 FetchContent_Declare(NamCore
   GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
-  GIT_TAG v0.6.0
+  GIT_TAG a17870c3b0dfc0a3a49dc053d6f34d6bd2e7a018      # core 0.7.0 (crochet A2 nam::a2::set_factory), meme commit que le plugin TONE3000 0.0.14
   GIT_SHALLOW ON
   GIT_SUBMODULES_RECURSE ON
   SOURCE_SUBDIR "sources-only")       # aucun CMakeLists a cet endroit : sources seulement, outils NAM non construits
 FetchContent_MakeAvailable(NamCore)
 
-file(GLOB NAM_SOURCES "${namcore_SOURCE_DIR}/NAM/*.cpp" "${namcore_SOURCE_DIR}/NAM/*/*.cpp")
+file(GLOB NAM_SOURCES "${namcore_SOURCE_DIR}/NAM/*.cpp" "${namcore_SOURCE_DIR}/NAM/*/*.cpp" "${namcore_SOURCE_DIR}/NAM/*/*/*.cpp")
+
+# ---------------------------------------------------------------- NAM A2 Engine (TONE3000, MIT)
+# Moteur C SIMD des captures A2 (A2-Full 8 canaux, A2-Lite 3 canaux), le meme que le plugin TONE3000 0.0.14 :
+# AVX2 + FMA, AVX ou SSE2 choisi a l'execution sur x86-64, NEON sur Apple Silicon ; environ 6 fois plus rapide
+# que le chemin A2 de NeuralAmpModelerCore. Enregistre comme implementation A2 du core (NamA2Install.cpp).
+set(NAM_A2_ENGINE "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/nam-a2-engine")
+list(APPEND NAM_SOURCES
+  ${NAM_A2_ENGINE}/engines/simd/a2lite/nam_a2lite.c
+  ${NAM_A2_ENGINE}/engines/simd/a2full/nam_a2full.c
+  ${NAM_A2_ENGINE}/adapters/nam-core/a2_engine_dsp.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/NamA2Install.cpp)
 # bibliotheque OBJET : tous les fichiers sont lies (les architectures s'enregistrent par objets statiques)
 # en-tetes et definitions NAM (sans les objets) : pour le code partage du plugin
 add_library(AmpireNamHeaders INTERFACE)
@@ -50,6 +68,10 @@ if(MSVC)
 endif()
 add_library(AmpireNam OBJECT ${NAM_SOURCES})
 target_link_libraries(AmpireNam PUBLIC AmpireNamHeaders)
+target_include_directories(AmpireNam PRIVATE
+  ${NAM_A2_ENGINE}/engines/simd/a2lite
+  ${NAM_A2_ENGINE}/engines/simd/a2full
+  ${NAM_A2_ENGINE}/adapters/nam-core)
 set_target_properties(AmpireNam PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   target_compile_options(AmpireNam PRIVATE /bigobj /W0 "$<$<CONFIG:Release>:/O2>")
@@ -74,7 +96,12 @@ juce_add_binary_data(AmpireAssets SOURCES
   assets/Poppins-Medium.ttf
   assets/Poppins-Bold.ttf
   assets/t3k/T3K_logo.svg
-  assets/t3k/TONE3000_logo.svg)
+  assets/t3k/TONE3000_logo.svg
+  assets/mixform/mf_panel_bg.jpg
+  assets/mixform/mf_knob_shadow.png assets/mixform/mf_knob_base.png assets/mixform/mf_knob_crown.png
+  assets/mixform/mf_knob_marker.png assets/mixform/mf_knob_highlight.png
+  assets/mixform/mf_fader_cap.png assets/mixform/mf_toggle_strip.png
+  assets/mixform/mf_clip_off.png assets/mixform/mf_clip_on.png assets/mixform/mf_on_off.png assets/mixform/mf_on_on.png)
 
 if(APPLE)
   set(AMPIRE_FORMATS VST3 AU)

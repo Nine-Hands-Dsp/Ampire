@@ -6,6 +6,27 @@
 #include "MenuStyle.h"
 #include <complex>
 
+// ---- niveaux des vu-metres (NINE HANDS | DSP) ---------------------------------------------------------------
+// Lit le niveau crete accumule par le thread audio depuis la derniere image. REAPER envoie l'audio par paquets :
+// une image sans paquet recu lisait 0 et faisait retomber le vu-metre, qui remontait a l'image suivante
+// (scintillement). -1 = aucun bloc audio depuis la derniere lecture : on redonne la derniere valeur recue
+// pendant ~5 images (~165 ms), puis 0 (transport arrete, piste muette).
+#include <unordered_map>
+#include <atomic>
+static float nhTakeLevel (std::atomic<float>& a)
+{
+    struct Hold { float last = 0.0f; int idle = 0; };
+    static auto* holds = new std::unordered_map<const void*, Hold>();      // thread de messages uniquement, jamais detruit
+    auto& h = (*holds)[(const void*) &a];
+    const float v = a.exchange (-1.0f);
+    if (v >= 0.0f) { h.last = v; h.idle = 0; return v; }
+    if (++h.idle < 5) return h.last;
+    h.last = 0.0f;
+    return 0.0f;
+}
+// --------------------------------------------------------------------------------------------------------------
+
+
 // ============================================================================
 // AMPIRE - facade v005 (Ampire_Design_Mockup_v005.svg, repere 3600 x 1440). Le fond (assets/bg.png, calcule par
 // tools/design_v005.py) porte le boitier, l'ecran et les fenetres vides, les boutons, les centres fixes des potards et
@@ -40,7 +61,7 @@ namespace
             bold   = juce::Typeface::createSystemTypefaceFor (BinaryData::InterBold_otf,     BinaryData::InterBold_otfSize);
             medium = juce::Typeface::createSystemTypefaceFor (BinaryData::InterMedium_otf,   BinaryData::InterMedium_otfSize);
         }
-        static const Fonts& get() { static Fonts f; return f; }
+        static const Fonts& get() { static const Fonts& f = *new Fonts(); return f; }   // jamais detruit (voir plus bas)
     };
     juce::Font fSemi (float h)   { return juce::Font (juce::FontOptions (Fonts::get().semi).withHeight (h)); }
     juce::Font fBold (float h)   { return juce::Font (juce::FontOptions (Fonts::get().bold).withHeight (h)); }
@@ -85,7 +106,9 @@ namespace
     constexpr float kInfoX = 212.0f, kDividerX = 2200.0f, kStatusCx = 2640.0f;
     const juce::Rectangle<float> rLcdInfo = R (212, 212, 2160, 537);
     const juce::Rectangle<float> rStatus = R (2210, 214, 3076, 535), rStatusText = R (2230, 214, 3056, 535);
-    const juce::Rectangle<float> rLib = R (3114, 312.5f, 3234, 432.5f), rPrev = R (3268, 312.5f, 3388, 432.5f), rNext = R (3422, 312.5f, 3542, 432.5f);
+    // design v006 : navigation descendue (y 417) ; au-dessus (y 263, maquette Reloaded v006) : marche / arret de MixForm puis MixForm
+    const juce::Rectangle<float> rLib = R (3114, 417, 3234, 537), rPrev = R (3268, 417, 3388, 537), rNext = R (3422, 417, 3542, 537);
+    const juce::Rectangle<float> rMixPower = R (3114, 263, 3234, 383), rMixForm = R (3268, 263, 3542, 383);
     // vu-metres : 48 LEDs, reflet sur le bord exterieur du verre ; ecretage = 3 LEDs du haut en rouge vif
     const juce::Rectangle<float> rMeterWinIn = R (58, 571, 212, 1348), rMeterWinOut = R (3388, 571, 3542, 1348);
     const juce::Rectangle<float> rMeterIn = R (92, 671, 142, 1280), rMeterOut = R (3458, 671, 3508, 1280);
@@ -498,6 +521,7 @@ private:
 };
 
 #include "LibraryView.h"
+#include "MixFormView.h"
 
 // ============================================================================ contenu de la fenetre
 // ---- inverseur STACK (mode stack : l'Impulse de la meme piste REAPER colle sous Ampire) ; levier haut = actif.
@@ -591,6 +615,22 @@ public:
             sl.lib->onClick = [this] { openLibrary (0); };
             sl.prev->onClick = [this] { proc.stepCapture (0, -1); };
             sl.next->onClick = [this] { proc.stepCapture (0, +1); };
+            sl.mixform = std::make_unique<IconBtn> (IconBtn::library);      // dessine dans le fond (design v006)
+            sl.mixform->proc = &proc; sl.mixform->ghost = true; addAndMakeVisible (*sl.mixform);
+            sl.mixform->setBounds (toInt (rMixForm));
+            sl.mixform->onClick = [this] { showMixFormMenu(); };
+            sl.mixpower = std::make_unique<IconBtn> (IconBtn::library);     // dessine dans le fond : MixForm en marche / coupe
+            sl.mixpower->proc = &proc; sl.mixpower->ghost = true; addAndMakeVisible (*sl.mixpower);
+            sl.mixpower->setBounds (toInt (rMixPower));
+            sl.mixpower->onClick = [this]
+            {
+                if (auto* prm = proc.apvts.getParameter (mixform::kOn))
+                {
+                    const bool on = prm->getValue() < 0.5f;
+                    prm->beginChangeGesture(); prm->setValueNotifyingHost (on ? 1.0f : 0.0f); prm->endChangeGesture();
+                    showStatus (on ? "MIXFORM   ON" : "MIXFORM   OFF");
+                }
+            };
         }
 
         // ---- mode stack : inverseur STACK (a gauche de POWER)
@@ -601,17 +641,24 @@ public:
         addChildComponent (library);
         library.setBounds (0, 0, kW, kH);
         library.onClose = [this] { askRepaint (getLocalBounds()); };
+        addChildComponent (mixPanel);
+        mixPanel.setBounds (0, 0, kW, kH);
+        mixPanel.onClose = [this] { askRepaint (getLocalBounds()); };
 
         updateKnobSet();
         refreshInfos();
+        mixPowerShown = mixFormOn();
         rebuildLedImage();
         startTimerHz (30);
     }
 
     ~AmpireContent() override = default;
-    void openLibrary (int s) { library.open (s); }
+    void openLibrary (int s) { if (mixPanel.isVisible()) mixPanel.close(); library.open (s); }
+    // bouton MixForm (design v006) : ouvre le panneau MixForm (meme fenetre que la bibliotheque)
+    void showMixFormMenu() { if (library.isVisible()) library.close(); mixPanel.open(); }
    #if AMPIRE_TOOL
     juce::Component* previewExpanded (bool scrolling) { library.previewExpanded (scrolling); return &library; }
+    void previewMixForm() { mixPanel.open(); }
     void previewLibrary (int tab, bool signedIn) { library.previewDemo (signedIn); library.open (0); library.setTab (tab % 10); if (tab >= 10) library.previewDialog (tab / 10); }
    #endif
 
@@ -630,6 +677,7 @@ public:
         else drawStatic (g, false);
 
         drawJewel (g);
+        drawMixPower (g);
         drawFaceLabels (g);          // inscriptions dessinees a chaque fois (meme rendu net que les valeurs, a toutes les tailles)
         drawKnobValues (g);
         drawSizeLabels (g);
@@ -687,7 +735,7 @@ public:
     juce::Rectangle<int> valueArea (int i) const { return toInt (R (kKnobXd[i] - 190.0f, kValueBase - 45.0f, kKnobXd[i] + 190.0f, kValueBase + 14.0f)); }
     void drawKnobValues (juce::Graphics& g)
     {
-        static const juce::Font f = silkFont (36.0f);
+        static const juce::Font& f = *new juce::Font (silkFont (36.0f));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         for (int i = 0; i < 6; ++i)
             silkText (g, knobValueText (i), kKnobXd[i], kValueBase, f, (i == 5 && numSizes() < 2) ? 0.40f : 1.0f);
     }
@@ -696,7 +744,7 @@ public:
     // inscriptions fixes
     void drawFaceLabels (juce::Graphics& g)
     {
-        static const juce::Font title = silkFont (44.5f, 0.02f), small = silkFont (36.0f), io = silkFont (40.0f, 0.02f), grad = silkFont (23.0f);
+        static const juce::Font& title = *new juce::Font (silkFont (44.5f, 0.02f)); static const juce::Font& small = *new juce::Font (silkFont (36.0f)); static const juce::Font& io = *new juce::Font (silkFont (40.0f, 0.02f)); static const juce::Font& grad = *new juce::Font (silkFont (23.0f));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         const char* names[5] = { "INPUT", "BASS", "MIDDLE", "TREBLE", "OUTPUT" };
         const char* scales[5][2] = { { "-20", "+20" }, { "0", "10" }, { "0", "10" }, { "0", "10" }, { "-40", "+40" } };
         for (int i = 0; i < 5; ++i)
@@ -749,7 +797,7 @@ public:
     }
     void drawSizeLabels (juce::Graphics& g)
     {
-        static const juce::Font title = silkFont (44.5f, 0.02f), scale = silkFont (36.0f);
+        static const juce::Font& title = *new juce::Font (silkFont (44.5f, 0.02f)); static const juce::Font& scale = *new juce::Font (silkFont (36.0f));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         const int n = numSizes();
         const bool ladder = n > 2;
         const float a = n >= 2 ? 1.0f : 0.40f;
@@ -767,7 +815,85 @@ public:
         drawSpriteIn (g, stackLit ? on : Art::get().diodeOff, diodeRect (kDiodeStack));
         drawSpriteIn (g, power.norm() > 0.5f ? on : Art::get().diodeOff, diodeRect (kDiodePower));
     }
-    void repaintDiodes() { askRepaint (toInt (diodeRect (kDiodeStack))); askRepaint (toInt (diodeRect (kDiodePower))); }
+    void repaintDiodes() { askRepaint (toInt (diodeRect (kDiodeStack))); askRepaint (toInt (diodeRect (kDiodePower))); askRepaint (toInt (rMixPower)); }
+
+    // icone du bouton marche / arret de MixForm : allumee a la couleur des LED (reglages « LED colour » et « LED glow ») quand MixForm est en service
+    bool mixPowerShown = false;
+    juce::Image mixPowerLit;
+    void drawMixPower (juce::Graphics& g)
+    {
+        if (! mixPowerShown || ! mixPowerLit.isValid()) return;
+        g.setOpacity (1.0f);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (mixPowerLit, rMixPower);
+    }
+    bool mixFormOn() const { auto* v = proc.apvts.getRawParameterValue (mixform::kOn); return v != nullptr && v->load() > 0.5f; }
+    // image prete une fois pour toutes (thread de messages, jamais dans paint) : halo flou + trace de l'icone, dans le capuchon du bouton
+    void rebuildMixPowerIcon()
+    {
+        constexpr float ppu = 2.0f, x0 = 3114.0f, y0 = 263.0f, bw = 120.0f;
+        const int n = (int) (bw * ppu);
+        juce::Path icon = juce::Drawable::parseSVGPath ("m3157.84,306.49c-5.55,4.63-9.08,11.59-9.08,19.39,0,13.94,11.3,25.24,25.24,25.24"
+                                                        "s25.24-11.3,25.24-25.24c0-7.79-3.53-14.76-9.08-19.39");
+        icon.startNewSubPath (3174.0f, 294.88f); icon.lineTo (3174.0f, 322.75f);
+        icon.applyTransform (juce::AffineTransform::translation (-x0, -y0).scaled (ppu));
+        juce::Path cap; cap.addRoundedRectangle (0.0f, 0.0f, (float) n, (float) n, 13.05f * ppu);
+        auto strokeOf = [&] (float wUnits)
+        {
+            juce::Path s;
+            juce::PathStrokeType (wUnits * ppu, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (s, icon);
+            return s;
+        };
+        // masque du trace -> halo (deux flous gaussiens), dose par « LED glow » (0 = pas de halo)
+        std::vector<float> mask ((size_t) n * (size_t) n, 0.0f), halo;
+        {
+            juce::Image m (juce::Image::ARGB, n, n, true);
+            { juce::Graphics mg (m); mg.setColour (juce::Colours::white); mg.fillPath (strokeOf (6.0f)); }
+            const juce::Image::BitmapData bd (m, juce::Image::BitmapData::readOnly);
+            for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) mask[(size_t) (y * n + x)] = bd.getPixelColour (x, y).getFloatAlpha();
+        }
+        auto blurred = [n] (std::vector<float> a, float sigma)
+        {
+            const int r = (int) std::ceil (sigma * 3.0f);
+            std::vector<float> k ((size_t) (2 * r + 1)), t (a.size(), 0.0f);
+            float sum = 0.0f;
+            for (int i = -r; i <= r; ++i) sum += (k[(size_t) (i + r)] = std::exp (-(float) (i * i) / (2.0f * sigma * sigma)));
+            for (auto& v : k) v /= sum;
+            for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+            { float acc = 0.0f; for (int i = -r; i <= r; ++i) { const int xx = x + i; if (xx >= 0 && xx < n) acc += k[(size_t) (i + r)] * a[(size_t) (y * n + xx)]; } t[(size_t) (y * n + x)] = acc; }
+            for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+            { float acc = 0.0f; for (int i = -r; i <= r; ++i) { const int yy = y + i; if (yy >= 0 && yy < n) acc += k[(size_t) (i + r)] * t[(size_t) (yy * n + x)]; } a[(size_t) (y * n + x)] = acc; }
+            return a;
+        };
+        const auto c = ledColour;
+        juce::Image img (juce::Image::ARGB, n, n, true);
+        if (ledGlow > 0.01f)
+        {
+            const auto h1 = blurred (mask, 4.0f * ppu), h2 = blurred (mask, 11.0f * ppu);
+            juce::Image hi (juce::Image::ARGB, n, n, true);
+            {
+                juce::Image::BitmapData bd (hi, juce::Image::BitmapData::writeOnly);
+                for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+                {
+                    const size_t i = (size_t) (y * n + x);
+                    const float a = juce::jlimit (0.0f, 1.0f, ledGlow * (1.50f * h1[i] + 0.70f * h2[i]));
+                    bd.setPixelColour (x, y, c.withAlpha (a));
+                }
+            }
+            juce::Graphics g (img);
+            g.reduceClipRegion (cap);                                           // la lumiere reste sur le capuchon
+            g.drawImageAt (hi, 0, 0);
+        }
+        {
+            juce::Graphics g (img);
+            g.setColour (c);
+            g.fillPath (strokeOf (6.6f));                                       // couvre l'icone grise imprimee dans le fond
+            g.setColour (c.interpolatedWith (juce::Colours::white, 0.55f));
+            g.fillPath (strokeOf (2.4f));                                       // coeur plus clair (source allumee, jamais dosee)
+        }
+        mixPowerLit = img;
+        askRepaint (toInt (rMixPower));
+    }
 public:
     // couleur et halo des diodes : l'image fournie (diode rouge) est recoloree une fois (thread de messages, hors paint)
     juce::Colour ledColour { AmpireSettings::ledColour (JucePlugin_Name) };
@@ -775,6 +901,7 @@ public:
     float screenGlow = 0.0f;                         // pas de halo sur l'ecran (texte blanc fixe)
     void rebuildLedImage()
     {
+        rebuildMixPowerIcon();
         const auto& src = Art::get().diodeOn;
         const bool recolour = ledColour.getARGB() != AmpireSettings::kDefaultLed;
         if (! recolour && std::abs (ledGlow - 1.0f) < 0.01f) { ledImage = {}; repaintDiodes(); return; }
@@ -842,7 +969,7 @@ public:
         const auto& inf = info[s];
         const auto& m = inf.meta;
         const float wInfo = kDividerX - 60.0f - kInfoX;
-        static const juce::Font fTitle = emSemi (D (66.0f)), fL2 = emMedium (D (40.0f)), fL3 = emMedium (D (38.0f));
+        static const juce::Font& fTitle = *new juce::Font (emSemi (D (66.0f))); static const juce::Font& fL2 = *new juce::Font (emMedium (D (40.0f))); static const juce::Font& fL3 = *new juce::Font (emMedium (D (38.0f)));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         const bool showErr = inf.error.isNotEmpty() && juce::Time::getMillisecondCounter() < errUntil[s];
         if (showErr)
         {
@@ -996,7 +1123,7 @@ public:
         }
         else
         {
-            static const juce::Font fs = emMedium (D (38.0f));
+            static const juce::Font& fs = *new juce::Font (emMedium (D (38.0f)));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
             setTextCol (g, kSilk.withAlpha (0.92f));
             const int lat = proc.getReportedLatency();
             const double ms = 1000.0 * lat / juce::jmax (1.0, proc.getHostRate());
@@ -1085,7 +1212,7 @@ public:
 private:
     struct SlotUI
     {
-        std::unique_ptr<IconBtn> lib, prev, next;
+        std::unique_ptr<IconBtn> lib, prev, next, mixform, mixpower;
     };
 
     void updateKnobSet()
@@ -1174,6 +1301,7 @@ private:
     {
         auto* aw = new juce::AlertWindow ("Save preset", "Preset name (captures and IR are saved inside the preset):", juce::MessageBoxIconType::NoIcon);
         aw->addTextEditor ("name", proc.getPresetName().isNotEmpty() ? proc.getPresetName() : juce::String ("My rig"));
+        if (auto* te = aw->getTextEditor ("name")) te->setLookAndFeel (menuLookFor (this));   // clic droit : menu standard du plugin
         aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
         aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         juce::Component::SafePointer<AmpireContent> sp (this);
@@ -1261,6 +1389,8 @@ private:
             }
         }
 
+        if (mixFormOn() != mixPowerShown) { mixPowerShown = ! mixPowerShown; askRepaint (toInt (rMixPower)); }
+
         if (proc.getInfoVersion() != drawnInfoVersion)
         {
             refreshInfos();
@@ -1281,7 +1411,7 @@ private:
 
         // vu-metres, CPU
         auto decay = [] (float& shown, float peak) { shown = juce::jmax (peak, shown * 0.80f); };
-        const float pin = proc.meterIn.exchange (0.0f), pout = proc.meterOut.exchange (0.0f);
+        const float pin = nhTakeLevel (proc.meterIn), pout = nhTakeLevel (proc.meterOut);
         const float oi = shownIn, oo = shownOut;
         decay (shownIn, pin); decay (shownOut, pout);
         // memoire de crete : maintenue 2 s puis effacee en fondu (0,5 s) ; un nouveau maximum la remplace
@@ -1341,6 +1471,7 @@ private:
     std::unique_ptr<Knob> knobs[6];
     SlotUI slot[1];
     LibraryPanel library;
+    MixFormPanel mixPanel { proc };
 public:
     StackBtn stackBtn;
 private:
@@ -1373,6 +1504,7 @@ private:
 // ============================================================================ editeur
 AmpireEditor::AmpireEditor (AmpireProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
+    MenuStyle::TextField::lookFor = [] (juce::Component* c) { return menuLookFor (c); };   // clic droit des champs de texte = menu standard
     setOpaque (true);
     menuLook = std::make_unique<MenuStyle::MenuLnf>();
     setLookAndFeel (menuLook.get());               // menus clic droit (et menus des champs de texte) au design d'Octopus
@@ -1428,6 +1560,7 @@ void AmpireEditor::paint (juce::Graphics& g) { g.fillAll (col::outer); }
 
 void AmpireEditor::openLibrary (int slot) { content->openLibrary (slot); }
 #if AMPIRE_TOOL
+void AmpireEditor::previewMixForm() { content->previewMixForm(); }
 void AmpireEditor::previewLibrary (int tab, bool signedIn) { content->previewLibrary (tab, signedIn); }
 juce::Component* AmpireEditor::previewExpanded (bool scrolling) { return content->previewExpanded (scrolling); }
 #endif

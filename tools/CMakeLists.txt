@@ -6,7 +6,8 @@ target_sources(AmpireTool PRIVATE
   ../PluginEditor.cpp
   ../NamEngine.cpp
   ../CaptureLibrary.cpp
-  ../Tone3000.cpp)
+  ../Tone3000.cpp
+  ../WindowMinSize.cpp)
 target_include_directories(AmpireTool PRIVATE .. ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 target_compile_definitions(AmpireTool PRIVATE
   JucePlugin_Name="Ampire"

@@ -31,6 +31,7 @@ public:
     void chooseFolder (bool library);    // dossier des captures (bibliotheque) ou des IR
     void openLibrary (int slot);         // outil : ouvre la bibliotheque
    #if AMPIRE_TOOL
+    void previewMixForm();                            // outil : panneau MixForm ouvert
     void previewLibrary (int tab, bool signedIn);   // outil : onglet Library / TONE3000 avec donnees fictives
     juce::Component* previewExpanded (bool scrolling);             // outil : bibliotheque agrandie (renvoie le composant a capturer)
    #endif
