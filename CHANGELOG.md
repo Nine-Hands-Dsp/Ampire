@@ -1,5 +1,16 @@
 # Ampire - historique des modifications
 
+## 1.3.2 (17 dec. 2026)
+- Fusion de la version GitHub (1.3.1, 19 nov.) et de la version locale du NAS (1.2.12, 17 dec.) : toutes les nouveautes des deux branches dans une seule version, publiee sur GitHub (Windows et macOS).
+- De la version GitHub : menus MENU_FINAL (import / export de preset, Settings > Engine, Learn: Power en dernier, MIDI sans latching / momentary), capture introuvable retrouvee via la table de Session ou la bibliotheque (1.3.0 et 1.3.1).
+- De la version locale : MixForm, moteur NAM A2 Engine, NeuralAmpModelerCore 0.7, anti-scintillement, taille par defaut, fermeture propre de REAPER (1.2.3 a 1.2.12, detail ci-dessous).
+
+## 1.3.1 (19 nov. 2026, GitHub)
+- Capture introuvable a l'ouverture d'un projet : retrouvee via la table de Session ou la bibliotheque.
+
+## 1.3.0 (16 nov. 2026, GitHub)
+- Menus du fichier MENU_FINAL : import / export de preset, Settings > Engine, Learn: Power en dernier, MIDI sans latching / momentary, Default size, Glow intensity & Colour ; footswitch MIDI en latching fixe.
+
 ## 1.2.12 (17 dec. 2026)
 - Moteur A2 du plugin TONE3000 0.0.14 (15 dec. 2026) : les captures A2 (A2-Full et A2-Lite) tournent maintenant sur NAM A2 Engine (TONE3000, licence MIT), moteur C optimise (AVX2 + FMA, AVX ou SSE2 choisi selon le processeur, NEON sur Mac Apple Silicon). Mesures publiees par TONE3000 sur un Intel Core i5 sous Windows (MSVC) : A2-Full 6,6 fois plus rapide, A2-Lite 10 fois plus rapide que le chemin A2 de NeuralAmpModelerCore. Moins de charge processeur, donc moins de craquements avec plusieurs Ampire dans Octopus, et de la marge pour le surechantillonnage.
 - NeuralAmpModelerCore 0.6 -> 0.7.0 (meme version que le plugin TONE3000 0.0.14, avec le point d'entree qui permet de brancher ce moteur). Captures A1, LSTM et autres : inchangees.
