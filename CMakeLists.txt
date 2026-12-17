@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "" FORCE)   # std::filesystem (NAM Core)
 endif()
 
-project(WigaAmpire VERSION 1.2.12)
+project(WigaAmpire VERSION 1.3.2)
 
 option(AMPIRE_TOOLS "Build the Linux render / test tools" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -35,7 +35,7 @@ endif()
 FetchContent_Declare(NamCore
   GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
   GIT_TAG a17870c3b0dfc0a3a49dc053d6f34d6bd2e7a018      # core 0.7.0 (crochet A2 nam::a2::set_factory), meme commit que le plugin TONE3000 0.0.14
-  GIT_SHALLOW ON
+  GIT_SHALLOW OFF                     # commit precis : pas de clone superficiel
   GIT_SUBMODULES_RECURSE ON
   SOURCE_SUBDIR "sources-only")       # aucun CMakeLists a cet endroit : sources seulement, outils NAM non construits
 FetchContent_MakeAvailable(NamCore)
