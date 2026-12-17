@@ -116,7 +116,13 @@ else:
     t3kc_img = save(shot("t3kconnect.png"), "ampire_t3k_connect.png")
     _cw = Image.open(cover).size[0]
     COVER_W = int(round(_cw / 1.2)); COVER_PAD = int(COVER_W * 0.10); COVER_H = int(round(COVER_W * 598 / 1494))
-for p in (t3k_img, t3kc_img, mf_img): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
+# recherche par le son et ecoute (1.3.3) : ecrans bysound.png / listen.png s'ils sont fournis, sinon ceux deja ranges
+def opt(n, out):
+    if os.path.exists(os.path.join(SHOTS, n)): return save(shot(n), out)
+    return os.path.join(MA, out)
+snd_img, lis_img = opt("bysound.png", "ampire_bysound.png"), opt("listen.png", "ampire_listen.png")
+for p in (t3k_img, t3kc_img, mf_img, snd_img, lis_img):
+    if os.path.abspath(p) != os.path.abspath(os.path.join(MA, os.path.basename(p))): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
 
 def img(path, width):
     im = Image.open(path); return RLImage(path, width=width, height=width * im.height / im.width)
@@ -147,11 +153,11 @@ DL = "https://github.com/Nine-Hands-Dsp/Ampire/releases/latest/download/"
 # ---------------------------------------------------------------- contenu (conforme au code livre)
 story = [NextPageTemplate("p"), Spacer(1, 1), PageBreak()]
 story += [P("1. Présentation", "h1"),
-    P("<b>AMPIRE</b> est un plugin NINE HANDS | DSP qui charge des captures <b>Neural Amp Modeler</b> (fichiers <b>.nam</b>) : amplis, préamplis, pédales ou chaînes complètes, pour guitare comme pour basse. Il lit les captures <b>A1</b> (WaveNet et LSTM) et les nouvelles captures <b>A2</b>, avec le chemin de calcul rapide A2 de NeuralAmpModelerCore 0.6."),
+    P("<b>AMPIRE</b> est un plugin NINE HANDS | DSP qui charge des captures <b>Neural Amp Modeler</b> (fichiers <b>.nam</b>) : amplis, préamplis, pédales ou chaînes complètes, pour guitare comme pour basse. Il lit les captures <b>A1</b> (WaveNet et LSTM) et les nouvelles captures <b>A2</b>, calculées par le moteur NAM A2 Engine de TONE3000 (environ 6 fois plus rapide sur les A2) avec NeuralAmpModelerCore 0.7."),
     P("Le son est celui du moteur NAM d'origine, sans rien ajouter : mesuré sur de vraies captures A1 et A2, l'écart entre Ampire et NeuralAmpModelerCore est inférieur à −110 dB (hors gain de normalisation). Autour du modèle, Ampire ajoute le confort d'un vrai ampli : potards INPUT / OUTPUT, pile de tonalité BASS / MIDDLE / TREBLE (celle du plugin NAM d'origine), choix de la taille des captures A2, anti-repliement sans latence, bibliothèque de captures avec recherche et favoris, téléchargement direct des tones TONE3000, presets, vu-mètres à LEDs et MIDI Learn."),
     P("Dans REAPER, l'inverseur <b>STACK</b> affiche l'<b>Impulse</b> de la même piste (le chargeur d'IR NINE HANDS | DSP) collé sous la façade d'Ampire : ampli et baffle se règlent dans une seule fenêtre."),
     P("2. Installation", "h1")]
-for h, x in [("Téléchargement", "Dernière version : <b>Windows</b> <font color='#E8701A'>" + DL + "Ampire-VST3-Windows.zip</font> ; <b>macOS</b> <font color='#E8701A'>" + DL + "Ampire-VST3-macOS.zip</font> (boutons de téléchargement en tête du README du dépôt GitHub Nine-Hands-Dsp/Ampire)."),
+for h, x in [("Téléchargement", "Dernière version : <b>Windows</b> <font color='#E8701A'>" + DL + "Ampire-VST3-Windows.zip</font> ; <b>macOS</b> <font color='#E8701A'>" + DL + "Ampire-VST3-macOS.zip</font> (page Releases du dépôt GitHub Nine-Hands-Dsp/Ampire)."),
              ("Windows", "Décompressez l'archive et copiez le dossier <b>Ampire.vst3</b> dans <b>C:\\Program Files\\Common Files\\VST3</b>."),
              ("macOS", "Copiez <b>Ampire.vst3</b> dans <b>~/Bibliothèque/Audio/Plug-Ins/VST3</b> et, pour Logic ou GarageBand, <b>Ampire.component</b> (Audio Unit) dans <b>~/Bibliothèque/Audio/Plug-Ins/Components</b>. Le plugin est signé ad hoc : si macOS le bloque, autorisez-le dans Réglages Système &gt; Confidentialité et sécurité, ou tapez <b>xattr -cr ~/Library/Audio/Plug-Ins/VST3/Ampire.vst3</b> dans le Terminal."),
              ("REAPER", "Options &gt; Préférences &gt; Plug-ins &gt; VST &gt; <b>Re-scan</b>. Le plugin apparaît sous le nom <b>Ampire (NINE HANDS | DSP)</b>."),
@@ -202,14 +208,26 @@ story += [P("4. Captures, bibliothèque et TONE3000", "h1"),
     *bullets(["<b>CONNECT WITH TONE3000</b> ouvre votre navigateur sur la page de connexion de TONE3000 (e-mail et code à 6 chiffres) ; revenez ensuite dans Ampire. Ampire ne voit jamais votre mot de passe : il garde une autorisation qu'il renouvelle seul, la connexion se fait donc une seule fois. <b>Sign out</b> (sous votre nom) la supprime.",
               "Il faut avoir choisi un dossier de captures dans l'onglet Library : c'est là que les tones sont rangés."]),
     img(t3k_img, W * 0.82), P("Les tones favoris sur TONE3000 (exemple).", "small"),
-    *bullets(["<b>Favorites</b> (vos favoris sur TONE3000), <b>Synced</b> (les tones déjà téléchargés par Ampire), <b>Created</b> (vos propres tones), <b>Trending</b> et <b>Latest</b> (les 10 tones du moment et les 10 plus récents). Les cartes défilent vers le bas à la molette et la suite se charge toute seule.",
-              "Chaque carte montre l'image du tone, son titre, son type, son format (A2, A1 ou IR) et son auteur. Le bouton suit l'état du tone : <b>SYNC</b> le télécharge, <b>DOWNLOADING n / N</b> pendant le téléchargement, <b>SYNCED · LOAD</b> une fois téléchargé (un clic passe dans l'onglet Library sur le dossier du tone et charge sa capture A2), <b>UPDATE AVAILABLE</b> quand l'auteur a publié une nouvelle version. Clic droit : télécharger à nouveau, afficher dans le dossier, ouvrir la page TONE3000.",
+    *bullets(["<b>Favorites</b> (vos favoris sur TONE3000), <b>Synced</b> (les tones déjà téléchargés par Ampire), <b>Created</b> (vos propres tones), <b>Trending</b> et <b>Latest</b> (les 10 tones du moment et les 10 plus récents), <b>By sound</b> (recherche par le son, plus bas). Les cartes défilent vers le bas à la molette et la suite se charge toute seule.",
+              "Chaque carte montre l'image du tone, son titre, son type, son format (A2, A1 ou IR) et son auteur. Le bouton suit l'état du tone : <b>SYNC</b> le télécharge, <b>DOWNLOADING n / N</b> pendant le téléchargement, <b>SYNCED · LOAD</b> une fois téléchargé (un clic passe dans l'onglet Library sur le dossier du tone et charge sa capture A2), <b>UPDATE AVAILABLE</b> quand l'auteur a publié une nouvelle version. Clic droit : télécharger à nouveau, afficher dans le dossier, ouvrir la page TONE3000. Le bouton rond de <b>lecture</b> (triangle blanc) en haut à droite de l'image fait écouter le tone avant de le télécharger (plus bas).",
               "<b>Nom du dossier</b> : au clic sur SYNC, une petite fenêtre propose le titre du tone comme nom de dossier ; modifiez-le si vous voulez, puis Entrée ou SYNC. La case « Ask for the folder name each time I sync » permet de ne plus être interrogé (réglage repris par clic droit sur une carte). Un dossier déjà synchronisé se renomme par clic droit &gt; <b>Rename folder...</b> : le tone reste « Synced » et ses mises à jour vont dans le dossier renommé. On peut aussi renommer ou déplacer le dossier dans l'Explorateur / le Finder : Ampire le retrouve grâce à son metadata.json.",
               "<b>Re-sync</b> (à gauche de Versions) : <b>Scan my capture folder</b> relit votre dossier et retrouve tous les tones déjà synchronisés, par Ampire ou par NAMMAN, même renommés ou déplacés ; <b>Add a folder...</b> range dans votre dossier de captures les tones synchronisés ailleurs (par exemple le dossier de NAMMAN), sans rien retélécharger ni écraser ; <b>Update all synced tones</b> télécharge d'un coup toutes les mises à jour disponibles.",
               "<b>Browse TONE3000</b> ouvre le catalogue complet de TONE3000 dans le navigateur : le tone choisi est téléchargé et apparaît dans <b>Synced</b>.",
               "<b>Versions</b> (à droite) : <b>Best</b> (par défaut) ne garde qu'une version de chaque capture, A2 sinon A1 ; ou <b>A2 only</b>, <b>A1 only</b>, <b>Custom only</b>, <b>All versions</b>. Les IR sont toujours gardées.",
               "<b>Rangement</b> (le même que NAMMAN) : <b>&lt;dossier&gt;/&lt;catégorie&gt;/&lt;nom du tone&gt;/</b> avec un fichier <b>metadata.json</b> ; catégories <b>Amp_and_Cab</b>, <b>Amps</b>, <b>Pedals</b>, <b>Cabinets_IRs</b> (les IR, pour Impulse), <b>Spaces</b>, <b>Outboard</b>, <b>Experimental</b>. À une mise à jour, les anciennes versions sont déplacées dans <b>_Archive</b> : rien n'est jamais effacé.",
               "Respectez la licence de chaque tone (affichée sur sa page TONE3000). L'accès gratuit de TONE3000 est réservé à un usage non commercial."]),
+    P("Recherche par le son (By sound)", "h2"),
+    P("L'onglet <b>By sound</b> trouve les captures TONE3000 qui sonnent comme un enregistrement : un riff, un extrait de morceau, un son que vous aimez. TONE3000 calcule l'empreinte sonore de l'enregistrement et renvoie les captures les plus proches (amplis, amplis + baffle, pédales : pas les IR)."),
+    img(snd_img, W * 0.82), P("La fenêtre de recherche par le son.", "small"),
+    *bullets(["<b>Déposez un fichier</b> WAV ou AIFF (MP3 si votre système sait le lire) dans la zone en pointillés, ou cliquez dessus ou sur <b>Choose a file...</b>. Durée : 2 à 30 secondes ; un seul instrument donne les meilleurs résultats.",
+              "<b>Use my last riff</b> : Ampire garde en mémoire les 30 dernières secondes jouées à son entrée (le signal direct de la guitare, avant INPUT). Jouez quelques secondes, puis cliquez : votre riff sert de recherche, sans rien enregistrer. Les silences du début et de la fin sont retirés ; il faut au moins 2 secondes de jeu.",
+              "Pendant la recherche, la fenêtre affiche l'étape en cours (envoi de l'enregistrement, analyse, recherche). L'enregistrement est envoyé à TONE3000 pour l'analyse, avec votre compte.",
+              "Les <b>24 captures les plus proches</b> s'affichent ensuite en cartes, de la plus ressemblante à la moins ressemblante, avec leur pourcentage de ressemblance (<b>match</b>, en vert) à la place de l'auteur. Un nouveau clic sur <b>By sound</b> rouvre la fenêtre pour une autre recherche ; <b>Back to results</b> revient aux résultats."]),
+    P("Écouter avant de télécharger", "h2"),
+    img(lis_img, W * 0.82), P("Écoute d'une capture trouvée par le son : la carte en écoute est entourée, le bandeau du bas propose KEEP et STOP.", "small"),
+    *bullets(["Le bouton rond de <b>lecture</b> (triangle blanc) en haut à droite de chaque carte de capture (dans tous les onglets) télécharge la capture à part, hors de votre dossier de captures, et la fait jouer <b>à la place de la vôtre</b> : jouez, comparez. Pendant le téléchargement, le bouton tourne ; ensuite il affiche un carré bleu : un clic arrête l'écoute (comme STOP).",
+              "Le bandeau <b>Listening</b> rappelle le tone écouté. <b>KEEP</b> (ou <b>KEEP THIS TONE</b> sur la carte) le synchronise dans votre dossier de captures comme SYNC, puis charge la capture écoutée depuis ce dossier. <b>STOP</b> remet la capture d'avant.",
+              "Fermer la bibliothèque arrête l'écoute et remet la capture d'avant. Choisir une autre capture dans la bibliothèque arrête l'écoute et garde ce nouveau choix. Les captures écoutées n'apparaissent pas dans les récentes."]),
     P("MixForm", "h2"), img(mf_img, W * 0.82), P("Le panneau MixForm (MixForm en marche, SOFT CLIP sur CLEAN).", "small"),
     P("Le bouton <b>MixForm</b> ouvre, dans la même fenêtre que la bibliothèque, un outil de mise en forme du son placé à la sortie d'Ampire (après OUTPUT). Le bouton marche / arrêt à gauche du bouton MixForm, ou la touche <b>ON</b> du panneau (en bas, sous CHARACTER), le met en marche ou le contourne (fondu sans clic) : allumée, sa barre ambre brille ; éteinte, la façade est estompée. Réglages à zéro, il ne change rien au son. Les réglages sont enregistrés avec le projet et les presets ; <b>Échap</b>, la croix ou un clic hors du cadre ferme le panneau."),
     *bullets(["<b>RIG IN</b> : fader de gain d'entrée (−18 à +18 dB) ; <b>PICK</b> renforce (+) ou adoucit (−) l'attaque des notes ; <b>TIGHTNESS</b> resserre (+) ou épaissit (−) le grave.",
@@ -301,7 +319,8 @@ story += [P("13. Conseils d'utilisation", "h1"),
               "Une capture A2 slimmable en LITE réduit nettement la charge CPU, pratique pour plusieurs instances."], "tip"),
     KeepTogether([P("14. Caractéristiques techniques", "h1"),
         table([["Format", "VST3 (Windows, macOS), Audio Unit (macOS), 64 bits ; macOS universel (Apple Silicon et Intel)"],
-               ["Captures", ".nam : A1 (WaveNet, LSTM), A2 (chemin rapide NeuralAmpModelerCore 0.6), A2 slimmables et conteneurs à plusieurs sous-modèles"],
+               ["Captures", ".nam : A1 (WaveNet, LSTM), A2 (moteur NAM A2 Engine de TONE3000, NeuralAmpModelerCore 0.7), A2 slimmables et conteneurs à plusieurs sous-modèles"],
+               ["TONE3000", "Favoris, tones synchronisés, créés, tendances, nouveautés ; recherche par le son (2 à 30 s, dernier riff de 30 s) ; écoute avant téléchargement"],
                ["Commandes", "INPUT −20…+20 dB ; BASS / MIDDLE / TREBLE 0…10 ; OUTPUT −40…+40 dB ; A2 SIZE ; STACK ; POWER"],
                ["Entrée / sortie", "Mono traité (canal gauche, droit ou somme), sortie sur les deux canaux"],
                ["Anti-repliement", "Off / 2x / 4x, phase minimale, sans latence"],
@@ -311,7 +330,7 @@ story += [P("13. Conseils d'utilisation", "h1"),
                ["Vu-mètres", "IN / OUT, 48 LEDs, −50 à 0 dBFS, mémoire de crête, écrêtage"],
                ["MIDI", "Tous les canaux, MIDI Learn sur 11 commandes, aucun CC assigné par défaut"],
                ["Fenêtre", "60 % (défaut) / 75 % / 100 %, jamais sous 60 %"],
-               ["Crédits", "NeuralAmpModelerCore (Steven Atkinson, MIT), suréchantillonneur TONE3000 (MIT), JUCE, polices Inter et Poppins (SIL OFL)"]],
+               ["Crédits", "NeuralAmpModelerCore (Steven Atkinson, MIT), NAM A2 Engine et suréchantillonneur TONE3000 (MIT), JUCE, polices Inter et Poppins (SIL OFL)"]],
               [30 * mm, W - 30 * mm], header=False)])]
 
 def deco(c, doc):
