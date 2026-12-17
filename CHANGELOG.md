@@ -4,6 +4,7 @@
 - Fusion de la version GitHub (1.3.1, 19 nov.) et de la version locale du NAS (1.2.12, 17 dec.) : toutes les nouveautes des deux branches dans une seule version, publiee sur GitHub (Windows et macOS).
 - De la version GitHub : menus MENU_FINAL (import / export de preset, Settings > Engine, Learn: Power en dernier, MIDI sans latching / momentary), capture introuvable retrouvee via la table de Session ou la bibliotheque (1.3.0 et 1.3.1).
 - De la version locale : MixForm, moteur NAM A2 Engine, NeuralAmpModelerCore 0.7, anti-scintillement, taille par defaut, fermeture propre de REAPER (1.2.3 a 1.2.12, detail ci-dessous).
+- Compilation macOS : les deux fichiers model.cpp de NeuralAmpModelerCore 0.7 (wavenet et standard/a2) sont compiles sous des noms uniques ; Xcode echouait sur « model.o » introuvable (aucun changement de son ni d'interface).
 
 ## 1.3.1 (19 nov. 2026, GitHub)
 - Capture introuvable a l'ouverture d'un projet : retrouvee via la table de Session ou la bibliotheque.
