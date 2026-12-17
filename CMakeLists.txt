@@ -41,6 +41,33 @@ FetchContent_Declare(NamCore
 FetchContent_MakeAvailable(NamCore)
 
 file(GLOB NAM_SOURCES "${namcore_SOURCE_DIR}/NAM/*.cpp" "${namcore_SOURCE_DIR}/NAM/*/*.cpp" "${namcore_SOURCE_DIR}/NAM/*/*/*.cpp")
+# fichiers du core qui portent le meme nom (wavenet/model.cpp et standard/a2/model.cpp) : Xcode ne sait pas
+# les compiler dans une meme bibliotheque OBJET (« model.o » introuvable a l'edition de liens). Chacun est donc
+# compile par un petit fichier au nom unique qui l'inclut (meme code, objets distincts).
+set(NAM_BASENAMES "")
+foreach(src IN LISTS NAM_SOURCES)
+  get_filename_component(base "${src}" NAME)
+  list(APPEND NAM_BASENAMES "${base}")
+endforeach()
+set(NAM_UNIQUE_SOURCES "")
+foreach(src IN LISTS NAM_SOURCES)
+  get_filename_component(base "${src}" NAME)
+  set(same ${NAM_BASENAMES})
+  list(FILTER same INCLUDE REGEX "^${base}$")
+  list(LENGTH same count)
+  if(count GREATER 1)
+    get_filename_component(dir "${src}" DIRECTORY)
+    file(RELATIVE_PATH rel "${namcore_SOURCE_DIR}/NAM" "${dir}")
+    string(REPLACE "/" "_" tag "${rel}")
+    set(wrap "${CMAKE_CURRENT_BINARY_DIR}/nam_unique/nam_${tag}_${base}")
+    file(WRITE "${wrap}.in" "#include \"${src}\"\n")
+    configure_file("${wrap}.in" "${wrap}" COPYONLY)
+    list(APPEND NAM_UNIQUE_SOURCES "${wrap}")
+  else()
+    list(APPEND NAM_UNIQUE_SOURCES "${src}")
+  endif()
+endforeach()
+set(NAM_SOURCES ${NAM_UNIQUE_SOURCES})
 
 # ---------------------------------------------------------------- NAM A2 Engine (TONE3000, MIT)
 # Moteur C SIMD des captures A2 (A2-Full 8 canaux, A2-Lite 3 canaux), le meme que le plugin TONE3000 0.0.14 :
