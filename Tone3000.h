@@ -2,6 +2,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <juce_graphics/juce_graphics.h>
+#include <vector>
 
 // ============================================================================
 // TONE3000 (API officielle v1, offre gratuite non commerciale) : connexion OAuth 2.0 + PKCE par le navigateur
@@ -17,6 +18,8 @@ namespace t3k
     {
         juce::String id, title, gear, format, license, user, avatar, image, url, updatedAt;
         int a1 = 0, a2 = 0, irs = 0, models = 0;
+        float match = -1.0f;                  // recherche par le son : ressemblance 0..1 (-1 = non renseignee)
+        juce::var model;                      // recherche par le son : capture la plus proche (pour l'ecoute)
         static Tone fromVar (const juce::var& v);
         juce::String gearLabel() const;      // Amp + Cab, Amp, Pedal, Cabinet...
         juce::String formatBadge() const;    // A2, A1, IR
@@ -30,7 +33,7 @@ namespace t3k
         juce::String syncedAt;
     };
 
-    enum Tab { favorites, synced, created, trending, latest, numTabs };
+    enum Tab { favorites, synced, created, trending, latest, bySound, numTabs };
     enum VersionMode { vBest, vA2, vA1, vCustom, vAll, numVersionModes };
 
     struct ListState
@@ -39,6 +42,23 @@ namespace t3k
         int page = 0, totalPages = 1, total = 0;
         bool loading = false, loaded = false;
         juce::String error;
+    };
+
+    // recherche par le son (POST /uploads, PUT signe, POST /embeddings, POST /models/similar)
+    struct SoundSearch
+    {
+        juce::String clipName, stage, error;   // stage : etape en cours (vide = rien en cours)
+        double seconds = 0.0;
+        bool busy = false, done = false;
+    };
+
+    // ecoute avant chargement : la premiere capture du tone, telechargee a part (jamais dans le dossier de captures)
+    struct Audition
+    {
+        juce::String toneId, title, error;
+        juce::File file;                       // pret quand non vide
+        bool loading = false;
+        juce::uint32 serial = 0;               // change a chaque nouvelle ecoute
     };
 
     struct Job
@@ -96,6 +116,19 @@ namespace t3k
         void setVersionMode (int m);
         static juce::String versionModeName (int m);
 
+        // ---- recherche par le son
+        // fichier audio (WAV, AIFF, MP3 si le systeme sait le lire) : 2 a 30 s, mis en mono 48 kHz 24 bits
+        void searchBySound (const juce::File& audioFile);
+        // dernier riff deja en memoire (mono, a la frequence indiquee)
+        void searchBySound (std::vector<float> mono, double sampleRate, const juce::String& name);
+        SoundSearch getSoundSearch() const;
+        static juce::String audioWildcard();
+
+        // ---- ecoute avant chargement
+        void audition (const Tone& t);
+        void stopAudition();
+        Audition getAudition() const;
+
         // ---- images (vignettes, avatars) : chargees en arriere-plan, nulles en attendant
         juce::Image getImage (const juce::String& url);
 
@@ -117,6 +150,10 @@ namespace t3k
         void fetchUser();
         void loginFinished (const juce::String& error, const juce::String& selectedToneId);
         void fetchPage (Tab t, int page);
+        juce::var apiPostJson (const juce::String& path, const juce::String& json, int* statusOut = nullptr);
+        void runSoundSearch (std::vector<float> mono, double rate, juce::String name);
+        void runAudition (Tone t, juce::uint32 serial);
+        juce::Array<juce::var> fetchModels (const juce::String& toneId, bool& anyAnswer);
         void runSync (Tone t, juce::String folderName);
         void scanLocal();
         void checkUpdates();
@@ -134,6 +171,8 @@ namespace t3k
         Tone selectedTone;
         juce::File root;
         ListState lists[numTabs];
+        SoundSearch sound;
+        Audition aud;
         juce::HashMap<juce::String, Local> local;            // cle : id du tone
         juce::HashMap<juce::String, juce::String> remoteDates;
         juce::HashMap<juce::String, Job> jobs;

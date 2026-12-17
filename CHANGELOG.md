@@ -1,5 +1,11 @@
 # Ampire - historique des modifications
 
+## 1.3.3 (18 dec. 2026)
+- TONE3000 : nouvel onglet « By sound » (recherche par le son, API officielle) : deposer un WAV, AIFF ou MP3 de 2 a 30 s, « Choose a file... » ou « Use my last riff » (Ampire garde en memoire les 30 dernieres secondes jouees a l'entree, avant INPUT). Les 24 captures les plus proches s'affichent avec leur pourcentage de ressemblance (« match »).
+- TONE3000 : ecoute avant chargement sur toutes les tuiles de captures (bouton lecture en haut a droite) : la capture joue a la place de la votre ; bandeau « Listening » avec KEEP (synchronise le tone et charge la capture ecoutee depuis le dossier de captures) et STOP (la capture d'avant revient). Fermer la bibliotheque arrete l'ecoute. Les captures ecoutees ne vont pas dans les recentes.
+- Tuiles TONE3000 : le texte ne deborde plus jamais de la tuile (titre, auteur, contenu limites a la tuile, quelle que soit la taille de la fenetre).
+- Compilation macOS : fichiers model.cpp homonymes de NeuralAmpModelerCore 0.7 compiles sous des noms uniques (deja dans la release 1.3.2).
+
 ## 1.3.2 (17 dec. 2026)
 - Fusion de la version GitHub (1.3.1, 19 nov.) et de la version locale du NAS (1.2.12, 17 dec.) : toutes les nouveautes des deux branches dans une seule version, publiee sur GitHub (Windows et macOS).
 - De la version GitHub : menus MENU_FINAL (import / export de preset, Settings > Engine, Learn: Power en dernier, MIDI sans latching / momentary), capture introuvable retrouvee via la table de Session ou la bibliotheque (1.3.0 et 1.3.1).
