@@ -245,6 +245,12 @@ void AmpireProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         const juce::SpinLock::ScopedLockType rl (riffLock);
         const auto want = (size_t) std::ceil (hostRate * 30.0);
         if (riff.size() != want) { riff.assign (want, 0.0f); riffPos = 0; riffWrite = 0; riffFill = 0; }
+        if (takeBuf.size() != want)        // autre frequence : la prise (enregistree a l'ancienne) est effacee
+        {
+            takeBuf.assign (want, 0.0f);
+            recOn = false; recPos = playPos = 0;
+            takeLen = 0; takeRecPos = 0; takePlayPos = 0; takeRecording = false; takePlaying = false;
+        }
     }
 
     // voix reconstruites tout de suite (l'audio est arrete) : jamais de capture a la mauvaise frequence
@@ -446,6 +452,18 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     float* riffBuf = riff.data();
     const int riffN = (int) riff.size();
+    // prise : commandes de l'interface, prises en compte au debut du bloc
+    float* tk = takeBuf.data();
+    const int tkN = (int) takeBuf.size();
+    switch (takeCmd.exchange (0, std::memory_order_acq_rel))
+    {
+        case 1: recOn = tkN > 0; recPos = 0; playPos = 0; takeLen.store (0); takePlaying.store (false); break;
+        case 2: if (recOn) { recOn = false; takeLen.store (recPos); takeRecording.store (false); } break;
+        default: break;
+    }
+    const int tkLen = takeLen.load (std::memory_order_acquire);
+    const bool tkPlay = ! recOn && tkLen > 0 && takePlaying.load (std::memory_order_acquire);
+    if (playPos >= tkLen) playPos = 0;
     if (riffPos >= riffN) riffPos = 0;
     for (int start = 0; start < total; start += maxBlock)
     {
@@ -457,10 +475,12 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         for (int i = 0; i < n; ++i)
         {
             const float l = inL[i], r = inR[i];
-            const float raw = inSel == 0 ? l : inSel == 1 ? r : 0.5f * (l + r);
+            float raw = inSel == 0 ? l : inSel == 1 ? r : 0.5f * (l + r);
             bypassDry.setSample (0, i, bypassRing[0].process (l, reported));
             bypassDry.setSample (1, i, bypassRing[1].process (nIn > 1 ? r : l, reported));
             if (riffN > 0) { riffBuf[riffPos] = raw; if (++riffPos >= riffN) riffPos = 0; }
+            if (recOn) { tk[recPos] = raw; if (++recPos >= tkN) { recOn = false; takeLen.store (recPos); takeRecording.store (false); } }
+            if (tkPlay) { raw = tk[playPos]; if (++playPos >= tkLen) playPos = 0; }   // prise en boucle a la place de la guitare
             const float v = raw * smIn.next (tIn);
             peakIn = juce::jmax (peakIn, std::abs (v));
             x[i] = v * trim;
@@ -545,6 +565,8 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (peakIn >= 0.999f) clipIn.store (true, std::memory_order_relaxed);
     if (peakOut >= 0.999f) clipOut.store (true, std::memory_order_relaxed);
     peakIn = peakOut = 0.0f;
+    if (recOn) takeRecPos.store (recPos, std::memory_order_release);
+    takePlayPos.store (playPos, std::memory_order_relaxed);
     if (riffN > 0)
     {
         riffWrite.store (riffPos, std::memory_order_release);
@@ -1150,5 +1172,56 @@ bool AmpireProcessor::getLastRiff (std::vector<float>& out, double& rate) const
     float peak = 0.0f;
     for (auto v : out) peak = juce::jmax (peak, std::abs (v));
     if (peak > 0.0f && peak < 0.25f) { const float k = 0.5f / peak; for (auto& v : out) v *= k; }
+    return true;
+}
+
+// ---------------------------------------------------------------- prise enregistree sur l'instant
+void AmpireProcessor::startTake()
+{
+    takePlaying = false;
+    takeRecPos = 0;
+    takeRecording = true;
+    takeCmd = 1;
+}
+void AmpireProcessor::stopTake() { if (takeRecording.load()) takeCmd = 2; }
+void AmpireProcessor::clearTake()
+{
+    takePlaying = false;
+    if (takeRecording.load()) { takeCmd = 2; takeRecording = false; }
+    takeLen = 0;
+}
+double AmpireProcessor::takeSeconds() const
+{
+    const int n = takeRecording.load() ? takeRecPos.load() : takeLen.load();
+    return hostRate > 0 ? (double) n / hostRate : 0.0;
+}
+float AmpireProcessor::takePlayPosition() const
+{
+    const int n = takeLen.load();
+    return n > 0 ? juce::jlimit (0.0f, 1.0f, (float) takePlayPos.load() / (float) n) : 0.0f;
+}
+void AmpireProcessor::takePeaks (std::vector<float>& out, int bars, bool overMaxLength) const
+{
+    out.assign ((size_t) juce::jmax (0, bars), 0.0f);
+    const juce::SpinLock::ScopedLockType rl (riffLock);
+    const int n = takeRecording.load() ? takeRecPos.load() : takeLen.load();
+    const int span = overMaxLength ? (int) takeBuf.size() : n;
+    if (n <= 0 || span <= 0 || bars <= 0 || takeBuf.empty()) return;
+    for (int i = 0; i < n && i < (int) takeBuf.size(); ++i)
+    {
+        const auto b = (size_t) juce::jmin (bars - 1, (int) ((juce::int64) i * bars / span));
+        out[b] = juce::jmax (out[b], std::abs (takeBuf[(size_t) i]));
+    }
+    float top = 0.0f;
+    for (auto v : out) top = juce::jmax (top, v);
+    if (top > 0.0f) for (auto& v : out) v = std::sqrt (v / top);      // affichage : racine, comme une forme d'onde lisible
+}
+bool AmpireProcessor::getTake (std::vector<float>& out, double& rate) const
+{
+    const juce::SpinLock::ScopedLockType rl (riffLock);
+    const int n = takeLen.load();
+    if (n <= 0 || takeBuf.empty()) return false;
+    out.assign (takeBuf.begin(), takeBuf.begin() + juce::jmin (n, (int) takeBuf.size()));
+    rate = hostRate;
     return true;
 }

@@ -289,7 +289,7 @@ public:
         if (tab == 1 && client->isSignedIn()) ensureLoaded (true);
         repaint();
     }
-    void close() { if (keepPending.isEmpty()) stopAudition (true); if (dlgMode != 0) { dlgMode = 0; placeSearch(); } endFloat(); startTimerHz (10); setVisible (false); if (onClose) onClose(); }
+    void close() { proc.stopTake(); proc.setTakePlaying (false); if (keepPending.isEmpty()) stopAudition (true); if (dlgMode != 0) { dlgMode = 0; placeSearch(); } endFloat(); startTimerHz (10); setVisible (false); if (onClose) onClose(); }
     void setTab (int t) { tab = t; placeSearch(); if (tab == 1 && client->isSignedIn()) ensureLoaded (true); repaint(); }
    #if AMPIRE_TOOL
     void previewDemo (bool signedIn) { client->previewDemo (signedIn); repaint(); }
@@ -398,7 +398,8 @@ private:
     enum HitKind { hNone, hTab0, hTab1, hClose, hFolderBtn, hRescan, hCol1, hCol2, hRowStar, hRow,
                    hPill, hVersions, hBrowse, hAvatar, hSignOut, hCard, hCardBtn, hConnect, hCancel, hRetry, hChoose, hResync, hScroll,
                    hDlgCancel, hDlgOk, hDlgCheck, hDlgBlock,
-                   hPlay, hBanKeep, hBanStop, hBanBlock, hSndChoose, hSndRiff, hSndDrop, hSndBack };
+                   hPlay, hBanKeep, hBanStop, hBanBlock, hSndChoose, hSndRiff, hSndDrop, hSndBack,
+                   hRecBtn, hRecStop, hTakePlay, hTakeRedo, hTakeKeep, hBanTake };
     struct Hit
     {
         int kind = hNone, index = -1;
@@ -968,8 +969,26 @@ private:
     float sy0() const { return gTop() - 172.0f; }
     juce::Rectangle<float> sndBox() const     { return lv::box (348, 197 + sy0(), 1148, 537 + sy0()); }
     juce::Rectangle<float> sndDrop() const    { return lv::box (387, 293 + sy0(), 1107, 436 + sy0()); }
-    juce::Rectangle<float> sndChoose() const  { return lv::box (387, 458 + sy0(), 627, 500 + sy0()); }
-    juce::Rectangle<float> sndRiff() const    { return lv::box (645, 458 + sy0(), 905, 500 + sy0()); }
+    juce::Rectangle<float> sndChoose() const  { return lv::box (387, 458 + sy0(), 617, 500 + sy0()); }
+    juce::Rectangle<float> sndRiff() const    { return lv::box (631, 458 + sy0(), 861, 500 + sy0()); }
+    juce::Rectangle<float> sndRec() const     { return lv::box (875, 458 + sy0(), 1107, 500 + sy0()); }
+    juce::Rectangle<float> recStopR() const   { return lv::box (983, 404 + sy0(), 1083, 428 + sy0()); }
+    juce::Rectangle<float> takePlayR() const  { return lv::box (411, 402 + sy0(), 523, 428 + sy0()); }
+    juce::Rectangle<float> takeRedoR() const  { return lv::box (533, 402 + sy0(), 645, 428 + sy0()); }
+    juce::Rectangle<float> takeKeepR() const  { return lv::box (903, 402 + sy0(), 1083, 428 + sy0()); }
+    bool recNow() const   { return proc.isTakeRecording(); }
+    bool takeShown() const { return takeView && ! recNow() && proc.takeSeconds() > 0.0; }
+    static juce::String clock (double s) { const int w = juce::jmax (0, (int) std::floor (s)); return juce::String (w / 60) + ":" + juce::String (w % 60).paddedLeft ('0', 2); }
+    void waveBars (juce::Graphics& g, float x0, float x1, float yc, float hmax, const std::vector<float>& v, juce::Colour c, juce::Colour past, float playX) const
+    {
+        const float w = (x1 - x0) / (float) juce::jmax<size_t> (1, v.size());
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            const float x = x0 + (float) i * w, h = juce::jmax (2.0f, v[i] * hmax);
+            g.setColour (x < playX ? past : c);
+            g.fillRoundedRectangle (x, yc - h * 0.5f, juce::jmax (1.5f, w - 1.6f), h, 1.0f);
+        }
+    }
     juce::Rectangle<float> sndBack() const    { return lv::box (960, 226 + sy0(), 1110, 254 + sy0()); }
 
     void paintSoundSearch (juce::Graphics& g)
@@ -979,9 +998,54 @@ private:
         const float o = sy0();
         rr (g, sndBox(), 16, TILE, BORDER, 2);
         text (g, "Search by sound", 387, 240 + o, pop (2, 22), TXT, 0, 560);
-        text (g, "Find the TONE3000 captures that sound like your recording.", 387, 266 + o, pop (0, 14), DIM, 0, 560);
+        text (g, "Find the TONE3000 captures that sound like your recording.  Captures only (no IR).", 387, 266 + o, pop (0, 14), DIM, 0, 720);
         if (ss.done && ! ss.busy)
             text (g, "Back to results", 1107, 240 + o, pop (1, 13), hover == hSndBack ? TXT : DIM, 2, 150);
+        // enregistrement sur l'instant, puis prise a garder ou refaire
+        if (! ss.busy && (recNow() || takeShown()))
+        {
+            const auto d = sndDrop();
+            const bool rec = recNow();
+            const auto REC = juce::Colour (0xffeb5046);
+            rr (g, d, 14, juce::Colour (0xff161b22), rec ? REC : ACC, 2);
+            std::vector<float> pk;
+            proc.takePeaks (pk, 150, rec);
+            if (rec)
+            {
+                const float frac = (float) juce::jlimit (0.0, 1.0, proc.takeSeconds() / proc.takeMaxSeconds());
+                const bool blink = (juce::Time::getMillisecondCounter() / 500) % 2 == 0;
+                g.setColour (blink ? REC : REC.withAlpha (0.45f)); g.fillEllipse (411, 308 + o, 18, 18);
+                text (g, "Recording", 437, 317 + o, pop (2, 16), TXT, 0, 300);
+                text (g, clock (proc.takeSeconds()) + " / " + clock (proc.takeMaxSeconds()), 1083, 317 + o, pop (1, 16), TXT, 2, 200);
+                const float px = 411 + (1083 - 411) * frac;
+                std::vector<float> part (pk.begin(), pk.begin() + (std::ptrdiff_t) juce::jlimit<size_t> (0, pk.size(), (size_t) std::ceil (frac * (float) pk.size())));
+                waveBars (g, 411, 411 + (1083 - 411) * ((float) part.size() / 150.0f), 366 + o, 64, part, REC, REC, 0.0f);
+                g.setColour (juce::Colours::white); g.fillRect (px + 1.0f, 330 + o, 2.0f, 72.0f);
+                text (g, "Play now: Ampire records your guitar (before INPUT). 2 to 30 s.", 411, 418 + o, pop (0, 13), DIM, 0, 560);
+                rr (g, recStopR(), 7, hover == hRecStop ? REC.brighter (0.15f) : REC);
+                text (g, "STOP", recStopR().getCentreX(), recStopR().getCentreY() + 1, pop (2, 13), juce::Colours::white, 1, 100);
+            }
+            else
+            {
+                const auto head = "My take  " + juce::String::fromUTF8 ("\xc2\xb7") + "  " + juce::String (juce::roundToInt (proc.takeSeconds())) + " s";
+                text (g, head, 411, 316 + o, pop (2, 16), TXT, 0, 300);
+                text (g, proc.isTakePlaying() ? "plays in a loop through your current tone" : "stopped", 411 + textW (head, pop (2, 16)) + 14, 318 + o, pop (0, 13), DIM, 0, 420);
+                const float px = proc.isTakePlaying() ? 411 + (1083 - 411) * proc.takePlayPosition() : 411.0f;
+                waveBars (g, 411, 1083, 362 + o, 60, pk, juce::Colour (0xff466e87), ACC, px);
+                if (proc.isTakePlaying()) { g.setColour (juce::Colours::white); g.fillRect (px, 328 + o, 2.0f, 68.0f); }
+                auto small = [&] (juce::Rectangle<float> b, int hk) { rr (g, b, 7, hover == hk ? tint (TXT, 0.10f, HOVER) : juce::Colour (0xff2c313b)); };
+                small (takePlayR(), hTakePlay);
+                if (proc.isTakePlaying()) { g.setColour (ACC); g.fillRect (427.0f, 409 + o, 10.0f, 12.0f); text (g, "Stop", 446, 416 + o, pop (1, 14), TXT, 0, 70); }
+                else { icon (g, iPlay, 432, 415 + o, 12, ACC); text (g, "Play", 446, 416 + o, pop (1, 14), TXT, 0, 70); }
+                small (takeRedoR(), hTakeRedo);
+                icon (g, iRefresh, 554, 415 + o, 13, TXT, 2);
+                text (g, "Redo", 570, 416 + o, pop (1, 14), TXT, 0, 70);
+                rr (g, takeKeepR(), 7, hover == hTakeKeep ? ACC.brighter (0.15f) : ACC);
+                text (g, "KEEP AND SEARCH", takeKeepR().getCentreX(), takeKeepR().getCentreY() + 1, pop (2, 13), INK, 1, 180);
+            }
+        }
+        else
+        {
         // zone de depot
         const auto d = sndDrop();
         const bool dh = dropHover || hover == hSndDrop;
@@ -1013,6 +1077,7 @@ private:
             else
                 text (g, "2 to 30 seconds, one instrument works best", cx, 409 + o, pop (0, 14), DIM, 1, 700);
         }
+        }
         auto btn = [&] (juce::Rectangle<float> b, const juce::String& t, int hk)
         {
             const bool en = ! ss.busy;
@@ -1021,7 +1086,18 @@ private:
         };
         btn (sndChoose(), "Choose a file...", hSndChoose);
         btn (sndRiff(), "Use my last riff", hSndRiff);
-        text (g, "Captures only (no IR)", 925, 480 + o, pop (0, 13), DIM, 0, 200);
+        {
+            // Record now : rond rouge + texte, centres ensemble dans la case
+            const auto b = sndRec();
+            const auto REC = juce::Colour (0xffeb5046);
+            const bool rec = recNow(), en = ! ss.busy;
+            rr (g, b, 10, rec ? juce::Colour (0xff461e1e) : (en && hover == hRecBtn ? tint (TXT, 0.10f, HOVER) : juce::Colour (0xff2c313b)), rec ? std::optional<juce::Colour> (REC) : std::nullopt, 2);
+            const juce::String t = "Record now";              // pendant l enregistrement : case cerclee de rouge, un clic arrete
+            const auto f = pop (1, 16);
+            const float dot = 14, gap = 10, tw = textW (t, f), x0 = b.getCentreX() - (dot + gap + tw) * 0.5f, cy = b.getCentreY();
+            g.setColour (en ? REC : REC.withAlpha (0.4f)); g.fillEllipse (x0, cy - dot * 0.5f, dot, dot);
+            text (g, t, x0 + dot + gap, cy + 1, f, en ? TXT : FAINT, 0, tw + 4);
+        }
     }
 
     void chooseSoundFile()
@@ -1035,7 +1111,25 @@ private:
             if (f.existsAsFile()) sp->startSoundSearch (f);
         });
     }
-    void startSoundSearch (const juce::File& f) { riffError.clear(); scGrid = 0; client->searchBySound (f); repaint(); }
+    void startSoundSearch (const juce::File& f) { riffError.clear(); scGrid = 0; proc.clearTake(); takeView = false; client->searchBySound (f); repaint(); }
+    void startRecording()
+    {
+        riffError.clear();
+        proc.startTake();
+        takeView = true;
+        wasRecording = true;
+        repaint();
+    }
+    void searchWithTake()
+    {
+        std::vector<float> v;
+        double rate = 0;
+        if (! proc.getTake (v, rate)) return;
+        riffError.clear();
+        scGrid = 0;
+        client->searchBySound (std::move (v), rate, "my_take.wav");
+        repaint();
+    }
     void useLastRiff()
     {
         std::vector<float> v;
@@ -1043,6 +1137,7 @@ private:
         if (! proc.getLastRiff (v, rate)) { riffError = "Play a riff first: Ampire keeps the last 30 seconds you played"; repaint(); return; }
         riffError.clear();
         scGrid = 0;
+        proc.clearTake(); takeView = false;
         client->searchBySound (std::move (v), rate, "my_riff.wav");
         repaint();
     }
@@ -1067,6 +1162,7 @@ private:
     bool bannerShown() const { return auditioning; }
     juce::Rectangle<float> banRect() const   { return lv::box (62, gBot() - 56, 1426, gBot() - 2); }
     juce::Rectangle<float> banKeep() const   { const auto b = banRect(); return lv::box (1168, b.getY() + 12, 1292, b.getY() + 42); }
+    juce::Rectangle<float> banTake() const   { const auto b = banRect(); return lv::box (1004, b.getY() + 12, 1158, b.getY() + 42); }
     juce::Rectangle<float> banStop() const   { const auto b = banRect(); return lv::box (1302, b.getY() + 12, 1414, b.getY() + 42); }
 
     void paintBanner (juce::Graphics& g)
@@ -1087,13 +1183,22 @@ private:
         }
         else icon (g, iStop, 96, cy, 16, ACC);
         const auto title = keepPending.isNotEmpty() ? "Keeping: " + a.title + "..." : (a.loading ? "Loading: " : "Listening: ") + a.title;
-        text (g, fitText (title, pop (1, 16), 1020), 126, cy - 9, pop (1, 16), TXT, 0, 1030);
-        juce::String sub = a.error.isNotEmpty() ? a.error : juce::String (AUDITION_IR ? "It plays in place of your IR until you keep it or stop."
+        text (g, fitText (title, pop (1, 16), 860), 126, cy - 9, pop (1, 16), TXT, 0, 870);
+        juce::String sub = a.error.isNotEmpty() ? a.error : proc.isTakePlaying() ? juce::String ("Your take plays in a loop through each tone you try (guitar input muted).")
+                         : juce::String (AUDITION_IR ? "It plays in place of your IR until you keep it or stop."
                                                                                      : "It plays in place of your capture until you keep it or stop.");
         const auto ss = client->getSoundSearch();
         if (a.error.isEmpty() && ttab == t3k::bySound && ss.done && ss.clipName.isNotEmpty())
             sub << "  Recording: " << ss.clipName << " (" << juce::roundToInt (ss.seconds) << " s)";
-        text (g, fitText (sub, pop (0, 13), 1020), 126, cy + 12, pop (0, 13), a.error.isNotEmpty() ? RED : DIM, 0, 1030);
+        text (g, fitText (sub, pop (0, 13), 860), 126, cy + 12, pop (0, 13), a.error.isNotEmpty() ? RED : DIM, 0, 870);
+        if (proc.takeSeconds() > 0.0 && ! recNow())
+        {
+            const auto tb = banTake();
+            const bool on = proc.isTakePlaying();
+            rr (g, tb, 8, on ? tint (ACC, 0.16f, juce::Colour (0xff162834)) : (hover == hBanTake ? tint (TXT, 0.10f, HOVER) : juce::Colour (0xff2c313b)), on ? std::optional<juce::Colour> (ACC) : std::nullopt, 2);
+            icon (g, iRefresh, tb.getX() + 20, tb.getCentreY(), 14, on ? ACC : TXT, 2);
+            text (g, on ? "MY TAKE: ON" : "MY TAKE: OFF", tb.getX() + 36, tb.getCentreY() + 1, pop (2, 13), on ? ACC : TXT, 0, tb.getWidth() - 40);
+        }
         const auto k = banKeep(), s = banStop();
         const bool canKeep = ! a.loading && a.error.isEmpty() && keepPending.isEmpty();
         rr (g, k, 8, canKeep ? (hover == hBanKeep ? ACC.brighter (0.15f) : ACC) : juce::Colour (0xff2c313b));
@@ -1122,6 +1227,7 @@ private:
     }
     void stopAudition (bool restore)
     {
+        proc.setTakePlaying (false);
         client->stopAudition();
         keepPending.clear();
         if (! auditioning) return;
@@ -1150,6 +1256,7 @@ private:
     // tone synchronise : la capture ecoutee est rechargee depuis le dossier de captures (meme nom de fichier)
     void finishKeep()
     {
+        proc.setTakePlaying (false);
         const auto a = client->getAudition();
         t3k::Local l;
         keepPending.clear();
@@ -1491,12 +1598,22 @@ private:
         if (bannerShown() && in (banRect()))
         {
             if (in (banKeep())) return { hBanKeep };
+            if (proc.takeSeconds() > 0.0 && ! recNow() && in (banTake())) return { hBanTake };
             if (in (banStop())) return { hBanStop };
             return { hBanBlock };
         }
         if (SOUND_SEARCH && ttab == t3k::bySound && soundView)
         {
             const bool busy = client->getSoundSearch().busy;
+            if (! busy && recNow() && in (recStopR())) return { hRecStop };
+            if (! busy && takeShown())
+            {
+                if (in (takePlayR())) return { hTakePlay };
+                if (in (takeRedoR())) return { hTakeRedo };
+                if (in (takeKeepR())) return { hTakeKeep };
+            }
+            if (! busy && in (sndRec())) return { hRecBtn };
+            if (! busy && (recNow() || takeShown()) && in (sndDrop())) return {};
             if (! busy && in (sndChoose())) return { hSndChoose };
             if (! busy && in (sndRiff())) return { hSndRiff };
             if (! busy && in (sndDrop())) return { hSndDrop };
@@ -1572,6 +1689,12 @@ private:
             case hBanStop: stopAudition (true); break;
             case hSndChoose: case hSndDrop: chooseSoundFile(); break;
             case hSndRiff: useLastRiff(); break;
+            case hRecBtn: if (recNow()) proc.stopTake(); else startRecording(); break;
+            case hRecStop: proc.stopTake(); break;
+            case hTakePlay: proc.setTakePlaying (! proc.isTakePlaying()); break;
+            case hTakeRedo: startRecording(); break;
+            case hTakeKeep: searchWithTake(); break;
+            case hBanTake: proc.setTakePlaying (! proc.isTakePlaying()); break;
             case hSndBack: soundView = false; scGrid = 0; break;
             case hVersions: versionsMenu(); break;
             case hResync: resyncMenu(); break;
@@ -2024,7 +2147,14 @@ private:
         if (SOUND_SEARCH)
         {
             const auto ss = client->getSoundSearch();
-            if (ss.busy) repaint();
+            if (ss.busy || recNow() || proc.isTakePlaying()) repaint();
+            if (wasRecording && ! recNow())
+            {
+                wasRecording = false;
+                if (proc.takeSeconds() < 2.0) { proc.clearTake(); takeView = false; riffError = "Too short: record at least 2 seconds"; }
+                else proc.setTakePlaying (true);
+                repaint();
+            }
             if (soundBusy && ! ss.busy && ss.done && ttab == t3k::bySound) { soundView = false; scGrid = 0; repaint(); }
             soundBusy = ss.busy;
         }
@@ -2061,6 +2191,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::Drawable> mark, whole;
     // recherche par le son / ecoute avant chargement
+    bool takeView = false, wasRecording = false;
     bool soundView = true, soundBusy = false, dropHover = false, auditioning = false, audPrevEmbedded = false;
     const bool mp3 = t3k::Client::audioWildcard().containsIgnoreCase ("mp3");
     juce::String riffError, keepPending, audPrevPath;

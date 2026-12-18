@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -121,7 +121,8 @@ def opt(n, out):
     if os.path.exists(os.path.join(SHOTS, n)): return save(shot(n), out)
     return os.path.join(MA, out)
 snd_img, lis_img = opt("bysound.png", "ampire_bysound.png"), opt("listen.png", "ampire_listen.png")
-for p in (t3k_img, t3kc_img, mf_img, snd_img, lis_img):
+rec_img, take_img, loop_img = opt("record.png", "ampire_record.png"), opt("take.png", "ampire_take.png"), opt("takeloop.png", "ampire_takeloop.png")
+for p in (t3k_img, t3kc_img, mf_img, snd_img, lis_img, rec_img, take_img, loop_img):
     if os.path.abspath(p) != os.path.abspath(os.path.join(MA, os.path.basename(p))): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
 
 def img(path, width):
@@ -221,12 +222,20 @@ story += [P("4. Captures, bibliothèque et TONE3000", "h1"),
     img(snd_img, W * 0.82), P("La fenêtre de recherche par le son.", "small"),
     *bullets(["<b>Déposez un fichier</b> WAV ou AIFF (MP3 si votre système sait le lire) dans la zone en pointillés, ou cliquez dessus ou sur <b>Choose a file...</b>. Durée : 2 à 30 secondes ; un seul instrument donne les meilleurs résultats.",
               "<b>Use my last riff</b> : Ampire garde en mémoire les 30 dernières secondes jouées à son entrée (le signal direct de la guitare, avant INPUT). Jouez quelques secondes, puis cliquez : votre riff sert de recherche, sans rien enregistrer. Les silences du début et de la fin sont retirés ; il faut au moins 2 secondes de jeu.",
+              "<b>Record now</b> : enregistre votre guitare sur l'instant (le signal direct, avant INPUT), 30 secondes au plus. La case se cercle de rouge, un compteur et la forme d'onde avancent pendant que vous jouez ; <b>STOP</b> (ou un nouveau clic sur Record now) arrête l'enregistrement, qui s'arrête aussi tout seul à 30 s. Moins de 2 secondes : la prise est refusée.",
               "Pendant la recherche, la fenêtre affiche l'étape en cours (envoi de l'enregistrement, analyse, recherche). L'enregistrement est envoyé à TONE3000 pour l'analyse, avec votre compte.",
               "Les <b>24 captures les plus proches</b> s'affichent ensuite en cartes, de la plus ressemblante à la moins ressemblante, avec leur pourcentage de ressemblance (<b>match</b>, en vert) à la place de l'auteur. Un nouveau clic sur <b>By sound</b> rouvre la fenêtre pour une autre recherche ; <b>Back to results</b> revient aux résultats."]),
+    img(rec_img, W * 0.82), P("Enregistrement sur l'instant (Record now).", "small"),
+    P("Votre prise : garder ou refaire", "h2"),
+    img(take_img, W * 0.82), P("La prise, qui tourne en boucle dans votre son actuel.", "small"),
+    *bullets(["Dès la fin de l'enregistrement, la prise (<b>My take</b>, avec sa durée) tourne en boucle dans votre son actuel, un curseur défile sur sa forme d'onde. Pendant la lecture, la prise remplace la guitare à l'entrée d'Ampire.",
+              "<b>Play / Stop</b> lance ou arrête la boucle ; <b>Redo</b> efface la prise et réenregistre ; <b>KEEP AND SEARCH</b> lance la recherche avec cette prise.",
+              "La prise reste en mémoire seulement, jamais dans un fichier : elle est effacée par Redo, par une recherche avec un fichier ou le dernier riff, par un changement de fréquence d'échantillonnage ou à la fermeture du plugin."]),
     P("Écouter avant de télécharger", "h2"),
     img(lis_img, W * 0.82), P("Écoute d'une capture trouvée par le son : la carte en écoute est entourée, le bandeau du bas propose KEEP et STOP.", "small"),
     *bullets(["Le bouton rond de <b>lecture</b> (triangle blanc) en haut à droite de chaque carte de capture (dans tous les onglets) télécharge la capture à part, hors de votre dossier de captures, et la fait jouer <b>à la place de la vôtre</b> : jouez, comparez. Pendant le téléchargement, le bouton tourne ; ensuite il affiche un carré bleu : un clic arrête l'écoute (comme STOP).",
               "Le bandeau <b>Listening</b> rappelle le tone écouté. <b>KEEP</b> (ou <b>KEEP THIS TONE</b> sur la carte) le synchronise dans votre dossier de captures comme SYNC, puis charge la capture écoutée depuis ce dossier. <b>STOP</b> remet la capture d'avant.",
+              "<b>MY TAKE: ON / OFF</b> (dans le bandeau, quand une prise existe) : votre prise rejoue en boucle à travers chaque tone que vous essayez, l'entrée guitare coupée : vous comparez les tones sans rejouer. OFF revient à la guitare en direct. STOP, KEEP et la fermeture de la bibliothèque arrêtent la boucle.",
               "Fermer la bibliothèque arrête l'écoute et remet la capture d'avant. Choisir une autre capture dans la bibliothèque arrête l'écoute et garde ce nouveau choix. Les captures écoutées n'apparaissent pas dans les récentes."]),
     P("MixForm", "h2"), img(mf_img, W * 0.82), P("Le panneau MixForm (MixForm en marche, SOFT CLIP sur CLEAN).", "small"),
     P("Le bouton <b>MixForm</b> ouvre, dans la même fenêtre que la bibliothèque, un outil de mise en forme du son placé à la sortie d'Ampire (après OUTPUT), inspiré de MIXFIT. Le bouton marche / arrêt à gauche du bouton MixForm, ou la touche <b>ON</b> du panneau (en bas, sous CHARACTER), le met en marche ou le contourne (fondu sans clic) : allumée, sa barre ambre brille ; éteinte, la façade est estompée. Réglages à zéro, il ne change rien au son. Les réglages sont enregistrés avec le projet et les presets ; <b>Échap</b>, la croix ou un clic hors du cadre ferme le panneau."),
@@ -320,7 +329,7 @@ story += [P("13. Conseils d'utilisation", "h1"),
     KeepTogether([P("14. Caractéristiques techniques", "h1"),
         table([["Format", "VST3 (Windows, macOS), Audio Unit (macOS), 64 bits ; macOS universel (Apple Silicon et Intel)"],
                ["Captures", ".nam : A1 (WaveNet, LSTM), A2 (moteur NAM A2 Engine de TONE3000, NeuralAmpModelerCore 0.7), A2 slimmables et conteneurs à plusieurs sous-modèles"],
-               ["TONE3000", "Favoris, tones synchronisés, créés, tendances, nouveautés ; recherche par le son (2 à 30 s, dernier riff de 30 s) ; écoute avant téléchargement"],
+               ["TONE3000", "Favoris, tones synchronisés, créés, tendances, nouveautés ; recherche par le son (fichier de 2 à 30 s, dernier riff de 30 s, prise enregistrée sur l'instant jusqu'à 30 s et rejouée en boucle) ; écoute avant téléchargement"],
                ["Commandes", "INPUT −20…+20 dB ; BASS / MIDDLE / TREBLE 0…10 ; OUTPUT −40…+40 dB ; A2 SIZE ; STACK ; POWER"],
                ["Entrée / sortie", "Mono traité (canal gauche, droit ou somme), sortie sur les deux canaux"],
                ["Anti-repliement", "Off / 2x / 4x, phase minimale, sans latence"],

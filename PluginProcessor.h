@@ -86,6 +86,20 @@ public:
     // Renvoie false s'il n'y a pas au moins 2 s de jeu ; out = passage joue (silences de debut et de fin retires).
     bool getLastRiff (std::vector<float>& out, double& rate) const;
 
+    // prise enregistree sur l'instant (recherche par le son) : 30 s maximum, en memoire seulement.
+    // Pendant la lecture en boucle, la prise remplace la guitare a l'entree d'Ampire.
+    void startTake();                                          // efface la prise et enregistre
+    void stopTake();                                           // fin de l'enregistrement (aussi seul a 30 s)
+    void clearTake();
+    bool isTakeRecording() const { return takeRecording.load(); }
+    double takeSeconds() const;                                // longueur (en cours d'enregistrement : deja enregistre)
+    double takeMaxSeconds() const { return 30.0; }
+    void setTakePlaying (bool b) { takePlaying.store (b && takeLen.load() > 0); }
+    bool isTakePlaying() const { return takePlaying.load(); }
+    float takePlayPosition() const;                            // 0..1 dans la prise
+    void takePeaks (std::vector<float>& out, int bars, bool overMaxLength) const;
+    bool getTake (std::vector<float>& out, double& rate) const;
+
     // ---------------------------------------------------------------- bibliotheque de captures
     CaptureLibrary library;
 
@@ -203,7 +217,13 @@ private:
     std::vector<float> riff;                                   // anneau de 30 s (alloue dans prepareToPlay)
     int riffPos = 0;                                           // ecrit par le thread audio seulement
     std::atomic<int> riffWrite { 0 }, riffFill { 0 };
-    mutable juce::SpinLock riffLock;                           // prepareToPlay / lecture (jamais le thread audio)
+    mutable juce::SpinLock riffLock;
+    std::vector<float> takeBuf;                                // prise (allouee dans prepareToPlay, 30 s)
+    std::atomic<int> takeCmd { 0 };                            // 1 = enregistrer, 2 = arreter
+    std::atomic<int> takeLen { 0 }, takeRecPos { 0 }, takePlayPos { 0 };
+    std::atomic<bool> takeRecording { false }, takePlaying { false };
+    bool recOn = false;                                        // thread audio
+    int recPos = 0, playPos = 0;                               // thread audio                           // prepareToPlay / lecture (jamais le thread audio)
     int maxBlock = 512;
     int lastOs = -1;
     int lastSizeIdx = -1;
