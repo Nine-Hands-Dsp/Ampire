@@ -1,5 +1,12 @@
 # Ampire - historique des modifications
 
+## 1.3.4 (18 dec. 2026)
+- Recherche par le son : nouveau bouton « Record now » (rond rouge et texte centres dans la case). Enregistrement sur l'instant de la guitare (avant INPUT), 30 s au plus (arret seul a 30 s), compteur et forme d'onde en direct, STOP.
+- La prise tourne aussitot en boucle dans le son actuel : Play / Stop, « Redo » (on recommence), « KEEP AND SEARCH » (recherche avec la prise). Moins de 2 s : prise refusee (« Too short »).
+- Pendant l'ecoute des resultats, la prise rejoue en boucle a travers chaque tone essaye, l'entree guitare coupee ; bouton « MY TAKE: ON / OFF » dans le bandeau pour revenir a la guitare en direct. STOP, KEEP et la fermeture de la bibliotheque arretent la boucle.
+- La prise reste en memoire seulement (jamais dans un fichier) : effacee par Redo, une recherche avec un fichier ou le dernier riff, un changement de frequence d'echantillonnage ou la fermeture du plugin.
+- « Captures only (no IR) » passe sous le titre de la fenetre de recherche.
+
 ## 1.3.3 (18 dec. 2026)
 - TONE3000 : nouvel onglet « By sound » (recherche par le son, API officielle) : deposer un WAV, AIFF ou MP3 de 2 a 30 s, « Choose a file... » ou « Use my last riff » (Ampire garde en memoire les 30 dernieres secondes jouees a l'entree, avant INPUT). Les 24 captures les plus proches s'affichent avec leur pourcentage de ressemblance (« match »).
 - TONE3000 : ecoute avant chargement sur toutes les tuiles de captures (bouton lecture en haut a droite) : la capture joue a la place de la votre ; bandeau « Listening » avec KEEP (synchronise le tone et charge la capture ecoutee depuis le dossier de captures) et STOP (la capture d'avant revient). Fermer la bibliotheque arrete l'ecoute. Les captures ecoutees ne vont pas dans les recentes.
