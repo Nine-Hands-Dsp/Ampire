@@ -1,5 +1,8 @@
 # Ampire - historique des modifications
 
+## 1.3.6 (18 dec. 2026)
+- Correction d'un plantage de REAPER au clic sur l'onglet « By sound » (versions 1.3.3 a 1.3.5) : le sous-titre de la bibliotheque lisait le nom de l'onglet dans une liste de 5 noms alors que By sound est le 6e onglet. La liste a maintenant un nom par onglet (« matches by sound »), verifie a la compilation, et l'index est borne.
+
 ## 1.3.5 (18 dec. 2026)
 - Bibliotheque (onglet Library) : largeur des colonnes reglable en tirant les deux separateurs verticaux (curseur systeme gauche-droite, trait d'accent fin au survol et pendant le glissement, rien d'autre de dessine). La colonne des captures prend la place qui reste (420 au moins), chaque colonne garde 170 au moins. Double-clic sur un separateur : largeurs d'origine. Largeurs retenues pour toutes les fenetres.
 
