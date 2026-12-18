@@ -2205,7 +2205,8 @@ private:
             if (wasRecording && ! recNow())
             {
                 wasRecording = false;
-                if (proc.takeSeconds() < 2.0) { proc.clearTake(); takeView = false; riffError = "Too short: record at least 2 seconds"; }
+                if (proc.takeSeconds() <= 0.0) { proc.clearTake(); takeView = false; riffError = "Nothing recorded: turn on monitoring on Ampire's track"; }
+                else if (proc.takeSeconds() < 2.0) { proc.clearTake(); takeView = false; riffError = "Too short: record at least 2 seconds"; }
                 else proc.setTakePlaying (true);
                 repaint();
             }

@@ -457,7 +457,7 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const int tkN = (int) takeBuf.size();
     switch (takeCmd.exchange (0, std::memory_order_acq_rel))
     {
-        case 1: recOn = tkN > 0; recPos = 0; playPos = 0; takeLen.store (0); takePlaying.store (false); break;
+        case 1: recOn = tkN > 0; recPos = 0; playPos = 0; takeLen.store (0); takePlaying.store (false); if (! recOn) takeRecording.store (false); break;
         case 2: if (recOn) { recOn = false; takeLen.store (recPos); takeRecording.store (false); } break;
         default: break;
     }
@@ -1183,7 +1183,14 @@ void AmpireProcessor::startTake()
     takeRecording = true;
     takeCmd = 1;
 }
-void AmpireProcessor::stopTake() { if (takeRecording.load()) takeCmd = 2; }
+void AmpireProcessor::stopTake()
+{
+    if (! takeRecording.load()) return;
+    takeCmd = 2;
+    // l'audio peut etre arrete (piste non ecoutee) : l'arret ne depend pas du thread audio
+    takeLen = takeRecPos.load();
+    takeRecording = false;
+}
 void AmpireProcessor::clearTake()
 {
     takePlaying = false;
