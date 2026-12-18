@@ -451,8 +451,9 @@ private:
         if (tab == 0) return search.isEmpty() ? juce::String ("Browse by folder") : juce::String (rows.size()) + " results";
         if (! client->isSignedIn()) return "TONE3000";
         const auto l = client->getList ((t3k::Tab) ttab);
-        const char* names[] = { "favorites", "synced", "created", "trending", "latest" };
-        return juce::String ("TONE3000") + juce::String::fromUTF8 (" \xc2\xb7 ") + juce::String (l.total) + " " + names[ttab];
+        const char* names[] = { "favorites", "synced", "created", "trending", "latest", "matches by sound" };   // un nom par onglet (t3k::numTabs)
+        static_assert (sizeof (names) / sizeof (names[0]) == t3k::numTabs, "un nom par onglet TONE3000");
+        return juce::String ("TONE3000") + juce::String::fromUTF8 (" \xc2\xb7 ") + juce::String (l.total) + " " + names[juce::jlimit (0, (int) t3k::numTabs - 1, ttab)];
     }
 
     void iconButton (juce::Graphics& g, float x, lv::Ico ic, bool hov)
@@ -1416,7 +1417,8 @@ private:
                                 "Nothing synced yet: click SYNC on a tone to download it into your capture folder",
                                 "You have not published any tone yet", "Nothing trending right now", "Nothing new right now",
                                 "No close match: try another recording" };
-            msg = e[ttab];
+            static_assert (sizeof (e) / sizeof (e[0]) == t3k::numTabs, "un message par onglet TONE3000");
+            msg = e[juce::jlimit (0, (int) t3k::numTabs - 1, ttab)];
         }
         if (msg.isNotEmpty())
         {
