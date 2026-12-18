@@ -1,5 +1,8 @@
 # Ampire - historique des modifications
 
+## 1.3.5 (18 dec. 2026)
+- Bibliotheque (onglet Library) : largeur des colonnes reglable en tirant les deux separateurs verticaux (curseur systeme gauche-droite, trait d'accent fin au survol et pendant le glissement, rien d'autre de dessine). La colonne des captures prend la place qui reste (420 au moins), chaque colonne garde 170 au moins. Double-clic sur un separateur : largeurs d'origine. Largeurs retenues pour toutes les fenetres.
+
 ## 1.3.4 (18 dec. 2026)
 - Recherche par le son : nouveau bouton « Record now » (rond rouge et texte centres dans la case). Enregistrement sur l'instant de la guitare (avant INPUT), 30 s au plus (arret seul a 30 s), compteur et forme d'onde en direct, STOP.
 - La prise tourne aussitot en boucle dans le son actuel : Play / Stop, « Redo » (on recommence), « KEEP AND SEARCH » (recherche avec la prise). Moins de 2 s : prise refusee (« Too short »).

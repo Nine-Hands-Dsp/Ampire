@@ -262,6 +262,7 @@ public:
         drawnLibVersion = client->getLibraryVersion();
         mark = juce::Drawable::createFromImageData (BinaryData::T3K_logo_svg, BinaryData::T3K_logo_svgSize);
         whole = juce::Drawable::createFromImageData (BinaryData::TONE3000_logo_svg, BinaryData::TONE3000_logo_svgSize);
+        loadColumns();
         startTimerHz (10);
     }
     ~LibraryPanel() override { client->removeChangeListener (this); }
@@ -272,6 +273,7 @@ public:
     void open (int slot)
     {
         targetSlot = slot;
+        loadColumns();                         // largeurs changees dans une autre fenetre
         entries = proc.library.getEntries();
         drawnVersion = proc.library.getVersion();
         client->setRoot (proc.library.getRoot());
@@ -354,9 +356,22 @@ public:
     }
 
     // ======================================================================== souris / clavier
-    void mouseMove (const juce::MouseEvent& e) override { setHover (scrollbarAt (m (e)) != 0 ? Hit { hScroll } : hitAt (m (e))); }
-    void mouseDrag (const juce::MouseEvent& e) override { if (dragWhich != 0) { if (floating) lastWheel = juce::Time::getMillisecondCounter(); dragScroll (dragWhich, m (e).y, false); } }
-    void mouseUp (const juce::MouseEvent&) override { dragWhich = 0; }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setHover (scrollbarAt (m (e)) != 0 ? Hit { hScroll } : hitAt (m (e)));
+        setMouseCursor (hover == hSep ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragSep != 0)
+        {
+            const float dx = m (e).x - dragSepX;
+            if (dragSep == 1) colW1 = juce::jlimit (kColMin, kColsMax - colW2, dragSepW + dx);
+            else              colW2 = juce::jlimit (kColMin, kColsMax - colW1, dragSepW + dx);
+            repaint();
+            return;
+        } if (dragWhich != 0) { if (floating) lastWheel = juce::Time::getMillisecondCounter(); dragScroll (dragWhich, m (e).y, false); } }
+    void mouseUp (const juce::MouseEvent&) override { dragWhich = 0; if (dragSep != 0) { dragSep = 0; saveColumns(); repaint(); } }
     void mouseExit (const juce::MouseEvent&) override  { setHover ({}); }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -364,6 +379,12 @@ public:
         if (dlgMode == 0 && ! e.mods.isPopupMenu())
             if (const int w = scrollbarAt (m (e))) { dragScroll (w, m (e).y, true); return; }
         const auto h = hitAt (m (e));
+        if (h == hSep && ! e.mods.isPopupMenu())
+        {
+            if (e.getNumberOfClicks() >= 2) { colW1 = colW2 = kColDefault; saveColumns(); repaint(); return; }   // double-clic : largeurs d'origine
+            dragSep = h.index; dragSepX = m (e).x; dragSepW = h.index == 1 ? colW1 : colW2;
+            return;
+        }
         if (e.mods.isPopupMenu()) { contextMenu (h); return; }
         click (h, e.getNumberOfClicks() >= 2);
     }
@@ -398,7 +419,7 @@ private:
     enum HitKind { hNone, hTab0, hTab1, hClose, hFolderBtn, hRescan, hCol1, hCol2, hRowStar, hRow,
                    hPill, hVersions, hBrowse, hAvatar, hSignOut, hCard, hCardBtn, hConnect, hCancel, hRetry, hChoose, hResync, hScroll,
                    hDlgCancel, hDlgOk, hDlgCheck, hDlgBlock,
-                   hPlay, hBanKeep, hBanStop, hBanBlock, hSndChoose, hSndRiff, hSndDrop, hSndBack,
+                   hSep, hPlay, hBanKeep, hBanStop, hBanBlock, hSndChoose, hSndRiff, hSndDrop, hSndBack,
                    hRecBtn, hRecStop, hTakePlay, hTakeRedo, hTakeKeep, hBanTake };
     struct Hit
     {
@@ -531,7 +552,7 @@ private:
         Sb s;
         if (which == 4) { s.x = 1440; s.y0 = 174 - lift(); s.y1 = 528 + extraH(); s.content = gridContentH (tones.size()); s.visible = gBot() - gTop(); s.scroll = &scGrid; return s; }
         const int n = which == 1 ? col1.size() : which == 2 ? col2.size() : rows.size();
-        s.x = which == 1 ? 320.0f : which == 2 ? 604.0f : 1440.0f;
+        s.x = which == 1 ? c1R() - 6 : which == 2 ? c2R() - 6 : 1440.0f;
         s.y0 = 168 - lift(); s.y1 = 528 + extraH();
         s.content = n * kItemH - 6.0f; s.visible = visH();
         s.scroll = which == 1 ? &sc1 : which == 2 ? &sc2 : &sc3;
@@ -543,7 +564,7 @@ private:
         {
             const auto s = sbInfo (w);
             if (s.content <= s.visible) continue;
-            if (p.x >= s.x - 8 && p.x <= s.x + 13 && p.y >= s.y0 - 4 && p.y <= s.y1 + 4) return w;
+            if (p.x >= s.x - 8 && p.x <= s.x + (w == 3 || w == 4 ? 13.0f : 7.0f) && p.y >= s.y0 - 4 && p.y <= s.y1 + 4) return w;
         }
         return 0;
     }
@@ -611,13 +632,13 @@ private:
                 text (g, "Scanning... " + juce::String (proc.library.scannedCount()), 1432, 131, pop (0, 13), DIM, 2, 300);
         }
 
-        paintColumn (g, 56, 326, col1, sel1, sc1, hCol1);
-        paintColumn (g, 340, 610, col2, sel2, sc2, hCol2);
+        paintColumn (g, c1L(), c1R(), col1, sel1, sc1, hCol1);
+        paintColumn (g, c2L(), c2R(), col2, sel2, sc2, hCol2);
 
         // captures
         {
             juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (box (618, cTop(), 1452, cBot()).toNearestInt());
+            g.reduceClipRegion (box (c3L() - 6, cTop(), 1452, cBot()).toNearestInt());
             const auto loaded = proc.getSlotInfo (targetSlot).meta.path;
             const auto fItem = pop (1, 15);
             for (int j = 0; j < rows.size(); ++j)
@@ -625,7 +646,7 @@ private:
                 const float yy = top() + j * kItemH - sc3;
                 if (yy + 40 < cTop() || yy > cBot()) continue;
                 const auto& r = rows.getReference (j);
-                const float x0 = 624, x1 = 1432, cy = yy + 20;
+                const float x0 = c3L(), x1 = 1432, cy = yy + 20;
                 const bool sel = r.path == loaded, hov = (hover == hRow || hover == hRowStar) && hover.index == j;
                 if (sel) { rr (g, box (x0, yy, x1, yy + 40), 9, tint (ACC, 0.10f)); rr (g, box (x0, yy + 8, x0 + 4, yy + 32), 2, ACC); }
                 else if (hov) rr (g, box (x0, yy, x1, yy + 40), 9, HOVER);
@@ -652,8 +673,8 @@ private:
                       1028, 300, pop (1, 15), DIM, 1, 800);
         }
         scrollbar (g, 1440, 168 - lift(), 528 + extraH(), visH() / juce::jmax (1.0f, rows.size() * kItemH - 6.0f), sc3 / juce::jmax (1.0f, maxScroll (rows.size())));
-        scrollbar (g, 604, 168 - lift(), 528 + extraH(), visH() / juce::jmax (1.0f, col2.size() * kItemH - 6.0f), sc2 / juce::jmax (1.0f, maxScroll (col2.size())));
-        scrollbar (g, 320, 168 - lift(), 528 + extraH(), visH() / juce::jmax (1.0f, col1.size() * kItemH - 6.0f), sc1 / juce::jmax (1.0f, maxScroll (col1.size())));
+        scrollbar (g, c2R() - 6, 168 - lift(), 528 + extraH(), visH() / juce::jmax (1.0f, col2.size() * kItemH - 6.0f), sc2 / juce::jmax (1.0f, maxScroll (col2.size())));
+        scrollbar (g, c1R() - 6, 168 - lift(), 528 + extraH(), visH() / juce::jmax (1.0f, col1.size() * kItemH - 6.0f), sc1 / juce::jmax (1.0f, maxScroll (col1.size())));
         if (tipShown) paintExpanded (g);
     }
 
@@ -665,7 +686,7 @@ private:
         {
             const auto& items = hover == hCol1 ? col1 : col2;
             if (hover.index < 0 || hover.index >= items.size()) return false;
-            return lv::textW (items[hover.index].label, f) > 270 - 120;
+            return lv::textW (items[hover.index].label, f) > (hover == hCol1 ? colW1 : colW2) - 120;
         }
         if (hover == hRow || hover == hRowStar)
         {
@@ -674,7 +695,7 @@ private:
             const auto name = r.title.isNotEmpty() ? r.title : r.fileName;
             const auto ty = lv::typeOf (r);
             const float right = ty.isNotEmpty() ? 1432 - 16 - (lv::textW (ty, lv::pop (1, 14)) + 22) - 12 : 1432 - 16;
-            return lv::textW (name, f) > right - 716 - 16;
+            return lv::textW (name, f) > right - (c3L() + 92) - 16;
         }
         return false;
     }
@@ -687,7 +708,7 @@ private:
         {
             const bool c1 = hover == hCol1;
             const auto& it = (c1 ? col1 : col2).getReference (hover.index);
-            const float x0 = c1 ? 56.0f : 340.0f, yy = top() + hover.index * kItemH - (c1 ? sc1 : sc2);
+            const float x0 = c1 ? c1L() : c2L(), yy = top() + hover.index * kItemH - (c1 ? sc1 : sc2);
             const bool s = it.key == (c1 ? sel1 : sel2) && search.isEmpty();
             const float w = jmin (1440.0f - x0, 50 + textW (it.label, f) + 18);
             rr (g, box (x0, yy, x0 + w, yy + 40), 8, s ? tint (ACC, 0.14f) : HOVER);
@@ -698,7 +719,7 @@ private:
         {
             const auto& r = rows.getReference (hover.index);
             const auto name = r.title.isNotEmpty() ? r.title : r.fileName;
-            const float yy = top() + hover.index * kItemH - sc3, xb = 716;
+            const float yy = top() + hover.index * kItemH - sc3, xb = c3L() + 92;
             const bool sel = r.path == proc.getSlotInfo (targetSlot).meta.path;
             const float w = jmin (1446.0f - xb, 16 + textW (name, f) + 18);
             rr (g, box (xb + 6, yy, xb + w, yy + 40), 8, sel ? tint (ACC, 0.10f) : HOVER);
@@ -706,10 +727,35 @@ private:
         }
     }
 
+    // ---- largeur des colonnes (separateurs a tirer, double-clic = origine), commune a toutes les fenetres
+    static constexpr float kColDefault = 270.0f, kColMin = 170.0f, kColsMax = 1432.0f - 56.0f - 28.0f - 420.0f;   // colonne de droite : 420 au moins
+    float c1L() const { return 56.0f; }
+    float c1R() const { return 56.0f + colW1; }
+    float c2L() const { return c1R() + 14.0f; }
+    float c2R() const { return c2L() + colW2; }
+    float c3L() const { return c2R() + 14.0f; }
+    static juce::File columnsFile() { return CaptureLibrary::settingsDir().getChildFile ("library_columns.txt"); }
+    void loadColumns()
+    {
+        const auto t = juce::StringArray::fromTokens (columnsFile().loadFileAsString(), " ", "");
+        if (t.size() >= 2)
+        {
+            colW1 = juce::jlimit (kColMin, kColsMax - kColMin, (float) t[0].getDoubleValue());
+            colW2 = juce::jlimit (kColMin, kColsMax - colW1, (float) t[1].getDoubleValue());
+        }
+    }
+    void saveColumns() const
+    {
+        CaptureLibrary::settingsDir().createDirectory();
+        columnsFile().replaceWithText (juce::String (juce::roundToInt (colW1)) + " " + juce::String (juce::roundToInt (colW2)));
+    }
+
     void paintColumn (juce::Graphics& g, float x0, float x1, const juce::Array<Item>& items, const juce::String& sel, float sc, int hk)
     {
         using namespace lv;
-        g.setColour (SEP);
+        const int sepN = hk == hCol1 ? 1 : 2;
+        const bool sepOn = dragSep == sepN || (dragSep == 0 && hover == hSep && hover.index == sepN);
+        g.setColour (sepOn ? ACC : SEP);
         g.fillRect (box (x1 + 6, cTop(), x1 + 8, cBot() - 4));
         juce::Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (box (x0 - 4, cTop(), x1 + 2, cBot()).toNearestInt());
@@ -1575,10 +1621,15 @@ private:
             if (! proc.library.getRoot().isDirectory()) return in (box (607, 336, 887, 382)) ? Hit { hChoose } : Hit {};
             if (p.y >= cTop() && p.y <= cBot())
             {
+                if (p.x >= c1R() + 2 && p.x <= c1R() + 13) return { hSep, 1 };
+                if (p.x >= c2R() + 2 && p.x <= c2R() + 13) return { hSep, 2 };
+            }
+            if (p.y >= cTop() && p.y <= cBot())
+            {
                 auto idx = [&] (float sc, int n) { const int j = (int) std::floor ((p.y - top() + sc) / kItemH); return (j >= 0 && j < n && std::fmod (p.y - top() + sc, kItemH) <= 40.0f) ? j : -1; };
-                if (p.x >= 56 && p.x <= 312) { const int j = idx (sc1, col1.size()); if (j >= 0) return { hCol1, j }; }
-                else if (p.x >= 340 && p.x <= 596) { const int j = idx (sc2, col2.size()); if (j >= 0) return { hCol2, j }; }
-                else if (p.x >= 624 && p.x <= 1432) { const int j = idx (sc3, rows.size()); if (j >= 0) return { p.x < 666 ? hRowStar : hRow, j }; }
+                if (p.x >= c1L() && p.x <= c1R() - 14) { const int j = idx (sc1, col1.size()); if (j >= 0) return { hCol1, j }; }
+                else if (p.x >= c2L() && p.x <= c2R() - 14) { const int j = idx (sc2, col2.size()); if (j >= 0) return { hCol2, j }; }
+                else if (p.x >= c3L() && p.x <= 1432) { const int j = idx (sc3, rows.size()); if (j >= 0) return { p.x < c3L() + 42 ? hRowStar : hRow, j }; }
             }
             return {};
         }
@@ -2191,6 +2242,8 @@ private:
     juce::uint32 drawnVersion = 0, drawnLibVersion = 0, drawnSelect = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::Drawable> mark, whole;
+    float colW1 = kColDefault, colW2 = kColDefault, dragSepX = 0.0f, dragSepW = 0.0f;
+    int dragSep = 0;
     // recherche par le son / ecoute avant chargement
     bool takeView = false, wasRecording = false;
     bool soundView = true, soundBusy = false, dropHover = false, auditioning = false, audPrevEmbedded = false;

@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -194,7 +194,8 @@ story += [P("4. Captures, bibliothèque et TONE3000", "h1"),
               "La capture est enregistrée <b>dans le projet</b> (et dans les presets) : le projet se rouvre avec le bon son même si le fichier a été déplacé."]),
     P("La bibliothèque", "h2"), img(lib_img, W * 0.82), P("La bibliothèque : dossiers, sous-dossiers et captures.", "small"),
     P("Elle s'ouvre dans une fenêtre en verre fumé au-dessus d'Ampire (clic sur l'écran ou sur le bouton bibliothèque). L'onglet <b>Library</b> montre vos captures, l'onglet <b>TONE3000</b> le catalogue en ligne (plus bas)."),
-    *bullets(["<b>Trois colonnes</b> : à gauche <b>Favourites</b>, <b>Recent</b> puis les dossiers de votre dossier de captures ; au milieu les sous-dossiers du dossier choisi ; à droite ses captures. Chaque colonne défile à la molette ; le chemin s'affiche au-dessus.",
+    *bullets(["<b>Largeur des colonnes</b> : tirez un des deux traits verticaux entre les colonnes (le curseur devient une double flèche) ; la colonne des captures prend la place qui reste. Double-clic sur un trait : largeurs d'origine. Les largeurs sont retenues pour toutes les fenêtres d'Ampire.",
+              "<b>Trois colonnes</b> : à gauche <b>Favourites</b>, <b>Recent</b> puis les dossiers de votre dossier de captures ; au milieu les sous-dossiers du dossier choisi ; à droite ses captures. Chaque colonne défile à la molette ; le chemin s'affiche au-dessus.",
               "<b>Défilement</b> : la molette fait défiler la colonne sous la souris, et la barre de défilement de chaque colonne s'attrape aussi à la souris. Chaque colonne défile seule ; la bibliothèque reste dans la fenêtre du plugin, en-tête toujours visible.",
               "<b>Recherche</b> (en haut) sur le nom, le matériel, le fabricant, le son, le dossier… dans toute la bibliothèque, plusieurs mots possibles.",
               "<b>Dossier</b> (icône à côté de la recherche) : choisir le dossier de vos captures (sous-dossiers compris, analysé en arrière-plan), charger un fichier isolé, ouvrir le dossier. <b>Rescan</b> relit le dossier.",
