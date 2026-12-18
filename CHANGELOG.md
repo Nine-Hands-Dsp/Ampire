@@ -1,7 +1,7 @@
 # Ampire - historique des modifications
 
 ## 1.3.7 (18 déc. 2026)
-- Demande : « applique toutes tes recommandations » (comparatif GitHub / NAS du 18 déc.) : correction des trois défauts du moteur MixForm.
+- Correction des trois défauts du moteur MixForm.
 - Repliement de spectre : tout MixForm tourne maintenant en suréchantillonnage x4 (filtres IIR demi-bande polyphase, latence de quelques échantillons). Sur un test de saturation forte à 15 kHz, la fréquence parasite repliée à 21 kHz baisse de 34 dB et celle à 3 kHz de 19 dB.
 - Soft clip Tape A et Tape B : le terme pair créait un décalage continu (0,006 sur un sinus) ; il est retiré par un anti-DC à 5 Hz.
 - Filtres : réglages lissés sur environ 20 ms (fréquences de coupure en échelle logarithmique) et coefficients recalculés tous les 32 échantillons ; le passage 12 / 48 dB/oct et la mise en ou hors service des coupe-bas / coupe-haut se font en fondu de 10 ms, sans clic.
