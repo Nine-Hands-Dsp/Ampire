@@ -981,7 +981,7 @@ private:
     static juce::String clock (double s) { const int w = juce::jmax (0, (int) std::floor (s)); return juce::String (w / 60) + ":" + juce::String (w % 60).paddedLeft ('0', 2); }
     void waveBars (juce::Graphics& g, float x0, float x1, float yc, float hmax, const std::vector<float>& v, juce::Colour c, juce::Colour past, float playX) const
     {
-        const float w = (x1 - x0) / (float) juce::jmax<size_t> (1, v.size());
+        const float w = (x1 - x0) / (float) std::max (1, (int) v.size());
         for (size_t i = 0; i < v.size(); ++i)
         {
             const float x = x0 + (float) i * w, h = juce::jmax (2.0f, v[i] * hmax);
@@ -1018,7 +1018,8 @@ private:
                 text (g, "Recording", 437, 317 + o, pop (2, 16), TXT, 0, 300);
                 text (g, clock (proc.takeSeconds()) + " / " + clock (proc.takeMaxSeconds()), 1083, 317 + o, pop (1, 16), TXT, 2, 200);
                 const float px = 411 + (1083 - 411) * frac;
-                std::vector<float> part (pk.begin(), pk.begin() + (std::ptrdiff_t) juce::jlimit<size_t> (0, pk.size(), (size_t) std::ceil (frac * (float) pk.size())));
+                const int keepN = std::min ((int) pk.size(), std::max (0, (int) std::ceil (frac * (float) pk.size())));
+                std::vector<float> part (pk.begin(), pk.begin() + keepN);
                 waveBars (g, 411, 411 + (1083 - 411) * ((float) part.size() / 150.0f), 366 + o, 64, part, REC, REC, 0.0f);
                 g.setColour (juce::Colours::white); g.fillRect (px + 1.0f, 330 + o, 2.0f, 72.0f);
                 text (g, "Play now: Ampire records your guitar (before INPUT). 2 to 30 s.", 411, 418 + o, pop (0, 13), DIM, 0, 560);
