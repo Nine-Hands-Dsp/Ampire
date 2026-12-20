@@ -1,5 +1,8 @@
 # Ampire - historique des modifications
 
+## 1.3.8 (20 déc. 2026)
+- Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
+
 ## 1.3.7 (18 déc. 2026)
 - Correction des trois défauts du moteur MixForm.
 - Repliement de spectre : tout MixForm tourne maintenant en suréchantillonnage x4 (filtres IIR demi-bande polyphase, latence de quelques échantillons). Sur un test de saturation forte à 15 kHz, la fréquence parasite repliée à 21 kHz baisse de 34 dB et celle à 3 kHz de 19 dB.

@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "" FORCE)   # std::filesystem (NAM Core)
 endif()
 
-project(WigaAmpire VERSION 1.3.7)
+project(WigaAmpire VERSION 1.3.8)
 
 option(AMPIRE_TOOLS "Build the Linux render / test tools" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -137,7 +137,7 @@ else()
 endif()
 
 juce_add_plugin(Ampire
-  COMPANY_NAME "NINE HANDS | DSP"
+  COMPANY_NAME "Nine Hands DSP"
   BUNDLE_ID com.ninehandsdsp.ampire
   PLUGIN_MANUFACTURER_CODE Wiga          # code 4 lettres conserve (ne jamais changer)
   PLUGIN_CODE WgAm
