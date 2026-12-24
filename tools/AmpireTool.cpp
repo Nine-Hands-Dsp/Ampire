@@ -45,6 +45,7 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         if (const int ew = juce::SystemStats::getEnvironmentVariable ("AMPIRE_W", {}).getIntValue(); ew > 0)   // rendu a une taille donnee
         { ed->setSize (ew, juce::roundToInt ((float) ew * 0.4f)); juce::MessageManager::getInstance()->runDispatchLoopUntil (300); }
+        if (arg (8) == "1") for (int w = 0; w < 400 && proc.library.isScanning(); ++w) juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         if (arg (8) == "1") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->openLibrary (0);
         if (arg (8) == "m") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewMixForm();
         if (arg (8) == "t" || arg (8) == "s") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewLibrary (1, arg (8) == "t");
@@ -97,31 +98,36 @@ int main (int argc, char** argv)
         return 0;
     }
 
-    if (mode == "menu")         // AmpireTool menu <out.png> : apercu du style des menus (MenuStyle.h)
+    if (mode == "menu")         // AmpireTool menu <out.png> : le vrai menu du clic droit, premier niveau
     {
+        AmpireProcessor proc; std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* ae = dynamic_cast<AmpireEditor*> (ed.get());
+        auto menu = ae->buildContextMenu (-1);
         MenuStyle::MenuLnf lf;
-        const char* items[] = { "Presets", "-", "Anti-aliasing (oversampling, 0 latency)", "Output level", "Input calibration", "Input channel",
-                                "*Tone stack (BASS / MIDDLE / TREBLE)", "-", "Colours & glow", "Capture folder", "Low cut", "High cut", "-", "MIDI", "Plugin size" };
-        const int W = 380, n = (int) (sizeof (items) / sizeof (items[0]));
-        int H = 14 + 52 + 11;
-        for (auto* it : items) H += it[0] == '-' ? 11 : 32;
+        const int W = 380;
+        struct Row { juce::String text; bool sep, sub, tick, on; const juce::Drawable* icon; };
+        std::vector<Row> rows; int H = 14 + 52;
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        {
+            auto& m = it.getItem();
+            if (m.customComponent != nullptr) continue;                       // en-tete dessine plus bas
+            rows.push_back ({ m.text, m.isSeparator, m.subMenu != nullptr, m.isTicked, m.isEnabled, m.image.get() });
+            H += m.isSeparator ? 11 : 32;
+        }
+        if (! rows.empty() && ! rows.front().sep) { rows.insert (rows.begin(), Row { {}, true, false, false, true, nullptr }); H += 11; }
         juce::Image img (juce::Image::ARGB, W * 2, H * 2, true);
         juce::Graphics g (img);
         g.addTransform (juce::AffineTransform::scale (2.0f));
         lf.drawPopupMenuBackground (g, W, H);
-        MenuStyle::Header hd (MenuStyle::fonts(), MenuStyle::Badge::ofUi (MenuStyle::icoParams), "Ampire",
-                              juce::String::fromUTF8 ("NINE HANDS | DSP  \xc2\xb7  v" JucePlugin_VersionString));
+        MenuStyle::Header hd (MenuStyle::fonts(), MenuStyle::Badge::ofUi (MenuStyle::icoParams), "Ampire", "NAM loader  v" JucePlugin_VersionString);
         hd.setBounds (7, 7, W - 14, 52);
         { juce::Graphics::ScopedSaveState ss (g); g.setOrigin (7, 7); hd.paint (g); }
         int y = 7 + 52;
-        lf.drawPopupMenuItem (g, { 7, y, W - 14, 11 }, true, true, false, false, false, {}, {}, nullptr, nullptr); y += 11;
-        for (int i = 0; i < n; ++i)
+        for (auto& r : rows)
         {
-            const juce::String t (items[i]);
-            if (t == "-") { lf.drawPopupMenuItem (g, { 7, y, W - 14, 11 }, true, true, false, false, false, {}, {}, nullptr, nullptr); y += 11; continue; }
-            const bool tick = t.startsWith ("*"), sub = ! tick && t != "Presets" ? (i != 6) : true;
-            lf.drawPopupMenuItem (g, { 7, y, W - 14, 32 }, false, true, i == 8, tick, sub, tick ? t.substring (1) : t, {}, nullptr, nullptr);
-            y += 32;
+            const int h = r.sep ? 11 : 32;
+            lf.drawPopupMenuItem (g, { 7, y, W - 14, h }, r.sep, r.on, false, r.tick, r.sub, r.text, {}, r.icon, nullptr);
+            y += h;
         }
         juce::File out (arg (2)); out.deleteFile();
         juce::FileOutputStream os (out); juce::PNGImageFormat().writeImageToStream (img, os);
@@ -202,6 +208,58 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), rate, 1, 32, {}, 0));
         w->writeFromAudioSampleBuffer (out, 0, n);
         return 0;
+    }
+
+    if (mode == "ui")
+    {
+        // ui <prefixe png> <pnam> <nam A2 lite/full> <nam paliers> : clics sur la facade, etats affiches
+        AmpireProcessor proc; proc.prepareToPlay (48000.0, 256);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* ae = dynamic_cast<AmpireEditor*> (ed.get());
+        ed->setVisible (true);
+        auto run = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        int bad = 0;
+        auto check = [&bad] (bool ok, const juce::String& what) { std::printf ("%s  %s\n", ok ? "ok " : "NON", what.toRawUTF8()); if (! ok) ++bad; };
+        auto get = [&proc] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); };
+        auto shot = [&] (const char* n) { auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            juce::File o (arg (2) + n + ".png"); o.deleteFile(); juce::FileOutputStream os (o); juce::PNGImageFormat().writeImageToStream (img, os); };
+        auto at = [&] (float ux, float uy) { const float k = (float) ed->getWidth() / 3600.0f; return juce::Point<int> (juce::roundToInt (ux * k), juce::roundToInt (uy * k)); };
+        auto mouse = [&] (float ux, float uy, float dyUnits, int clicks)
+        {
+            const auto p = at (ux, uy), q = at (ux, uy + dyUnits);
+            auto* c = ed->getComponentAt (p);
+            if (c == nullptr) { std::printf ("rien sous %.0f %.0f\n", ux, uy); return; }
+            const auto now = juce::Time::getCurrentTime();
+            const auto a = c->getLocalPoint (ed.get(), p).toFloat(), b = c->getLocalPoint (ed.get(), q).toFloat();
+            auto ev = [&] (juce::Point<float> pos) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos, juce::ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, now, a, now, clicks, dyUnits != 0.0f); };
+            if (clicks == 2) { c->mouseDoubleClick (ev (a)); return; }
+            c->mouseDown (ev (a)); if (dyUnits != 0.0f) c->mouseDrag (ev (b)); c->mouseUp (ev (b));
+        };
+        const juce::File pn (arg (3)), nam (arg (4)), ladder (arg (5));
+        proc.loadCapture (0, nam); proc.waitForLoads (20000); run (500); shot ("1_a2");
+        mouse (352, 996, 0, 1); run (300); check (get ("active") < 0.5f, "BYPASS : coupe"); shot ("2_bypass");
+        mouse (352, 996, 0, 1); run (300); check (get ("active") > 0.5f, "BYPASS : remis en marche");
+        mouse (352, 1118, 0, 1); run (400); check (get ("size") < 0.5f, "A2 LITE : LITE"); shot ("3_lite");
+        mouse (352, 1118, 0, 1); run (300); check (get ("size") > 0.5f, "A2 LITE : FULL");
+        mouse (2448, 1114, -300, 1); run (100); check (std::abs (get ("gainstep") - 0.5f) < 1e-4f, "GAIN bloque a 5 sur une capture ordinaire"); shot ("4_gain_sans");
+        mouse (720, 1114, -120, 1); run (100); check (get ("input") > 0.5f, "INPUT tourne"); shot ("5_input");
+        mouse (720, 1114, 0, 2); run (60); check (std::abs (get ("input")) < 1e-3f, "INPUT double-clic = 0");
+        mouse (3248, 996, 0, 1); run (400); shot ("6_mixform"); check (ed->getComponentAt (at (352, 996)) != nullptr, "MIXFORM ouvre le panneau");
+        if (auto* p = proc.apvts.getParameter ("mf_on")) p->setValueNotifyingHost (1.0f);
+        proc.loadCapture (0, ladder); proc.waitForLoads (20000); run (400);
+        ed.reset(); ed.reset (proc.createEditor()); ae = dynamic_cast<AmpireEditor*> (ed.get()); ed->setVisible (true); run (400);
+        if (proc.getSlotInfo (0).meta.breakpoints.size() >= 2)
+        {
+            mouse (2448, 1114, -200, 1); run (300); check (get ("gainstep") > 0.6f, "GAIN choisit le palier"); shot ("7_paliers");
+            proc.loadCapture (0, ladder); proc.waitForLoads (20000); run (300); check (std::abs (get ("gainstep") - 0.5f) < 1e-4f, "paliers : GAIN revient a 5 au chargement");
+        }
+        proc.loadCapture (0, pn); proc.waitForLoads (20000); run (500); shot ("8_pnam");
+        const float b0 = get ("capboost"); mouse (650, 547, 0, 1); run (300); check (get ("capboost") != b0, "BOOST dans l'ecran"); 
+        mouse (2448, 1114, -100, 1); run (60); check (get ("capgain") > 0.67f, "GAIN de l'ampli"); shot ("9_gain");
+        mouse (2448, 1114, 0, 2); run (60); check (std::abs (get ("capgain") - proc.getSlotInfo (0).meta.control (capGain)->defNorm()) < 1e-3f, "GAIN double-clic = depart de la capture");
+        mouse (2964, 276, 0, 1); run (400); shot ("10_biblio");
+        ed.reset();
+        return bad;
     }
 
     if (mode == "capstate")

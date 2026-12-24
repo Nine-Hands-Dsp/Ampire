@@ -74,8 +74,8 @@ const AmpireProcessor::LearnDef& AmpireProcessor::learnDef (int i)
         { "middle", "Middle",           learnContinuous },
         { "treble", "Treble",           learnContinuous },
         { "output", "Output",           learnContinuous },
-        { "size",   "A2 size",          learnContinuous },
-        { "gainstep", "Gain step",      learnContinuous },
+        { "size",   "A2 Full / Lite",   learnToggle },
+        { "gainstep", "Gain",           learnContinuous },
         { "capgain",     "Capture gain",      learnContinuous },
         { "cappresence", "Capture presence",  learnContinuous },
         { "capmaster",   "Capture master",    learnContinuous },
@@ -83,7 +83,7 @@ const AmpireProcessor::LearnDef& AmpireProcessor::learnDef (int i)
         { "capctl2",     "Capture control 2", learnContinuous },
         { "capctl3",     "Capture control 3", learnContinuous },
         { "capboost",    "Capture boost",     learnToggle },
-        { "active", "Power",            learnToggle },
+        { "active", "Power (bypass)",   learnToggle },
         { "prev",   "Previous capture", learnTrigger },
         { "next",   "Next capture",     learnTrigger },
         { "prevP",  "Preset previous",  learnTrigger },
@@ -158,7 +158,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayou
     p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "output", 1 }, "Output", NormalisableRange<float> (-40.0f, 40.0f), 0.0f, dbAttr));
     p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "size", 1 }, "A2 size", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v * 100.0f)) + " %"; })));
-    // captures parametriques en paliers (conteneur de 3 modeles et plus, ex. Janus) : palier du milieu par defaut (neutre),
+    // captures parametriques en paliers (conteneur de 3 modeles et plus) : palier du milieu par defaut (neutre),
     // separe de A2 SIZE qui, lui, demarre a FULL
     p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "gainstep", 1 }, "Gain step", NormalisableRange<float> (0.0f, 1.0f), 0.5f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v * 100.0f)) + " %"; })));
@@ -261,6 +261,7 @@ double AmpireProcessor::sizeFor (const CaptureMeta& m) const
 {
     // NAM : 0 = plus petit sous-modele, 1 = le dernier. 2 modeles : A2 SIZE (LITE / FULL) ; 3 et plus : GAIN STEP
     const bool ladder = m.slimmable && m.breakpoints.size() >= 2;
+    if (ladder && capDefaultsFor.load() != 0) return 0.5;              // capture qui vient d'etre chargee : palier neutre
     return juce::jlimit (0.0f, 1.0f, (ladder ? pGainStep : pSize)->load());
 }
 
@@ -833,7 +834,8 @@ void AmpireProcessor::doLoad (int s, const juce::File& file, juce::uint32 gen)
         slots[s].info.osFactor = data->meta.phaseSafe ? osFactorParam() : 1;
         slotMetaRt[s].set (data->meta);
         installControls (data->meta);
-        const bool defaults = data->meta.parametric && ! slots[s].keepControls;
+        const bool ladder = data->meta.breakpoints.size() >= 2;           // paliers : le potard GAIN revient au neutre (5)
+        const bool defaults = (data->meta.parametric || ladder) && ! slots[s].keepControls;
         capDefaultsFor = defaults ? data->id : 0;
         capValidFor = defaults ? 0 : data->id;
     }
@@ -867,6 +869,9 @@ void AmpireProcessor::applyCapDefaults()
         m = slots[0].data->meta;
     }
     const juce::ScopedValueSetter<bool> quiet (applyingDefaults, true);
+    if (! m.parametric)
+        if (auto* p = apvts.getParameter ("gainstep"); p != nullptr && std::abs (p->getValue() - p->getDefaultValue()) > 1.0e-6f)
+            p->setValueNotifyingHost (p->getDefaultValue());
     for (const auto& c : m.controls)
         if (c.slot >= 0)
             if (auto* p = apvts.getParameter (kCapIds[c.slot]))

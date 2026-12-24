@@ -36,7 +36,7 @@ namespace AmpireSettings
         save (plugin, *x);
     }
     // couleurs des vu-metres : LEDs et 3 LEDs de saturation du haut (communes a toutes les fenetres)
-    constexpr juce::uint32 kDefaultMeter = 0xffff8014, kDefaultSaturation = 0xffff2e0d;
+    constexpr juce::uint32 kDefaultMeter = 0xffffb000, kDefaultSaturation = 0xffffb000;
     inline juce::uint32 colourAttr (const juce::String& plugin, const char* name, juce::uint32 def)
     {
         const auto s = load (plugin)->getStringAttribute (name);
@@ -48,8 +48,8 @@ namespace AmpireSettings
         x->setAttribute (name, juce::String::toHexString ((juce::int64) c));
         save (plugin, *x);
     }
-    constexpr juce::uint32 kDefaultLed = 0xffff2a14;          // diodes POWER / STACK (diode rouge fournie)
-    inline juce::uint32 ledColour (const juce::String& plugin) { return colourAttr (plugin, "ledColour", kDefaultLed); }
+    constexpr juce::uint32 kDefaultLed = 0xffffffff;          // boutons allumes (blanc)
+    inline juce::uint32 ledColour (const juce::String& plugin) { return colourAttr (plugin, "litButtonColour", kDefaultLed); }
     // intensite du halo (0 = aucun, 1 = maquette) : voyant POWER et textes de l'ecran
     inline float glowAttr (const juce::String& plugin, const char* name, float def)
     {

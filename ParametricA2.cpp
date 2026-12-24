@@ -300,7 +300,7 @@ namespace
 
 bool Model::isParametric (const std::string& a)
 {
-    return a == "ParametricSlimmableContainer" || a == "HyperWaveNet" || a == "ParametricWaveNet" || a == "ParametricLSTM"
+    return a == "ParametricSlimmableContainer" || a == "HyperA2" || a == "HyperWaveNet" || a == "ParametricWaveNet" || a == "ParametricLSTM"
            || a == "ConcatWaveNet" || a == "FiLMWaveNet";
 }
 
@@ -311,7 +311,7 @@ std::shared_ptr<const Model> Model::parse (const std::string& text)
         const auto j = nlohmann::json::parse (text);
         if (! j.is_object() || ! j.contains ("architecture")) fail ("unsupported parametric format (HyperA2 .pnam expected)");
         const auto arch = j.at ("architecture").get<std::string>();
-        if (arch != "ParametricSlimmableContainer" && arch != "HyperWaveNet")
+        if (arch != "ParametricSlimmableContainer" && arch != "HyperA2" && arch != "HyperWaveNet")
             fail ("unsupported parametric format (" + arch + ")");
         auto m = std::make_shared<ModelImpl>();
         if (const auto it = j.find ("sample_rate"); it != j.end() && it->is_number() && it->get<double>() > 0.0) m->sampleRate = it->get<double>();

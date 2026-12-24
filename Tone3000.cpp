@@ -1369,23 +1369,23 @@ void Client::previewDemo (bool signedIn)
     demo = true;
     const juce::ScopedLock sl (lock);
     if (! signedIn) { access.clear(); refresh_.clear(); return; }
-    access = "demo"; refresh_ = "demo"; expiresAt = juce::Time::currentTimeMillis() + 3600000; username = "studiowiga";
+    access = "demo"; refresh_ = "demo"; expiresAt = juce::Time::currentTimeMillis() + 3600000; username = "Nine Hands";
     struct D { const char* id; const char* title; const char* gear; const char* fmt; int a2; const char* user; };
-    const D d[] = { { "1", " Super Reverb 1965 - Edge of Breakup - A2", "amp-cab", "nam", 5, "amalgamaudio" },
-                    { "2", "Two-Rock SSS - Ultimate Clean", "amp-cab", "nam", 6, "amalgamaudio" },
-                    { "3", " 50W w/ Celestion Raven Fatbox", "amp-cab", "nam", 4, "kaidownguitar" },
-                    { "4", "Fortin Modded", "pedal", "nam", 3, "colossaldave" },
-                    { "5", " Oversized 4x12 V30", "cab", "ir", 0, "ampspedalspickups" },
-                    { "6", " + V30 1960", "amp-cab", "nam", 8, "akturja" },
-                    { "7", " SLO-100 - Drive", "amp", "nam", 4, "flaviospanker" },
-                    { "8", " SD-1 Super Overdrive", "pedal", "nam", 0, "ampspedalspickups" },
-                    { "9", "Orange V30 4x12 - XR IR Pack", "cab", "ir", 0, "ampspedalspickups" },
-                    { "10", "Two-Rock SSS - Lead", "amp-cab", "nam", 3, "amalgamaudio" } };
+    const D d[] = { { "1", "Combo ann\xc3\xa9""es 60 - Edge of breakup", "amp-cab", "nam", 5, "auteur 1" },
+                    { "2", "Ampli boutique - Grand clair", "amp-cab", "nam", 6, "auteur 1" },
+                    { "3", "T\xc3\xaate 50 W - Rythmique", "amp-cab", "nam", 4, "auteur 2" },
+                    { "4", "Overdrive resserr\xc3\xa9""e", "pedal", "nam", 3, "auteur 3" },
+                    { "5", "Baffle 4x12 ferm\xc3\xa9", "cab", "ir", 0, "auteur 4" },
+                    { "6", "T\xc3\xaate 100 W + 4x12", "amp-cab", "nam", 8, "auteur 5" },
+                    { "7", "T\xc3\xaate 100 W - Drive", "amp", "nam", 4, "auteur 6" },
+                    { "8", "Overdrive jaune", "pedal", "nam", 0, "auteur 4" },
+                    { "9", "Baffle 4x12 - Pack IR", "cab", "ir", 0, "auteur 4" },
+                    { "10", "Ampli boutique - Lead", "amp-cab", "nam", 3, "auteur 1" } };
     auto& l = lists[favorites];
     l.tones.clear();
     for (auto& x : d)
     {
-        Tone t; t.id = x.id; t.title = x.title; t.gear = x.gear; t.format = x.fmt; t.a2 = x.a2; t.a1 = x.a2 == 0 ? 2 : 0; t.user = x.user;
+        Tone t; t.id = x.id; t.title = juce::String::fromUTF8 (x.title); t.gear = x.gear; t.format = x.fmt; t.a2 = x.a2; t.a1 = x.a2 == 0 ? 2 : 0; t.user = x.user;
         t.updatedAt = "2026-11-01T10:00:00Z";
         l.tones.add (t);
         remoteDates.set (t.id, t.updatedAt);

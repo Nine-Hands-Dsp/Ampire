@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "" FORCE)   # std::filesystem (NAM Core)
 endif()
 
-project(WigaAmpire VERSION 1.4.0)
+project(WigaAmpire VERSION 1.5.0)
 
 option(AMPIRE_TOOLS "Build the Linux render / test tools" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -113,13 +113,13 @@ juce_add_binary_data(AmpireAssets SOURCES
   assets/Inter-Bold.otf
   assets/Inter-Medium.otf
   assets/bg.png
-  assets/knob_crown.png
-  assets/knob_reflect.png
-  assets/knob_indicator.png
-  assets/switch_up.png
-  assets/switch_down.png
-  assets/diode_on.png
-  assets/diode_off.png
+  assets/knob_body.png
+  assets/knob_shine.png
+  assets/knob_mark.png
+  assets/button.png
+  assets/button_shadow.png
+  assets/Orbitron-Bold.ttf
+  assets/Orbitron-Regular.ttf
   assets/Poppins-Regular.ttf
   assets/Poppins-Medium.ttf
   assets/Poppins-Bold.ttf

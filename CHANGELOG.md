@@ -1,7 +1,20 @@
 # Ampire - historique des modifications
 
+## 1.5.0 (24 déc. 2026)
+- Nouvelle façade noire : deux vu-mètres dans leur fenêtre, écran large avec reflet, six potards en aluminium à cadran 0 à 10, boutons BYPASS, A2 LITE, MIXFORM et STACK.
+- Textes, cadrans et LEDs nets à toutes les tailles de fenêtre.
+- Potards INPUT, BASS, MIDDLE, TREBLE, GAIN, OUTPUT ; la valeur s'affiche à droite de l'écran pendant le réglage, puis disparaît.
+- GAIN : gain de l'ampli sur une capture paramétrique (valeur de départ de la capture à l'ouverture), choix du palier sur une capture à paliers (départ au milieu). Il reste sur 5 avec une capture ordinaire.
+- BYPASS remplace POWER : allumé, l'effet est coupé. A2 LITE remplace le potard A2 SIZE : allumé = LITE, éteint = FULL, aussi pour les captures paramétriques.
+- MIXFORM : un seul bouton, qui ouvre le panneau et reste allumé quand MixForm agit sur le son. « MixForm on » dans le clic droit le met en marche ou le coupe.
+- Écran : bouton bibliothèque et flèches capture précédente / suivante ; BOOST et les autres réglages d'une capture paramétrique sur la dernière ligne.
+- Vu-mètres : reflet des LEDs allumées sur le bord de la fenêtre.
+- Clic droit : couleur et halo des boutons allumés, couleurs des vu-mètres.
+- Captures HyperA2 acceptées aussi dans un fichier .nam.
+- MixForm : plus de flou de mouvement sur les potards.
+
 ## 1.4.0 (24 déc. 2026)
-- Captures paramétriques à réglage continu : Ampire lit les fichiers .pnam au format HyperA2 (réseau NAM A2 dont les poids sont recalculés selon la position des réglages). Vérifié avec la capture Rivera KR7 de 2dor (Gain, Bass, Middle, Treble, Gain-Boost). Les autres formats paramétriques affichent un message dans l'écran.
+- Captures paramétriques à réglage continu : Ampire lit les fichiers .pnam au format HyperA2 (Gain, Bass, Middle, Treble, Boost...). Les autres formats paramétriques affichent un message dans l'écran.
 - Façade : BASS, MIDDLE et TREBLE deviennent les réglages de l'ampli capturé, avec son échelle et ses valeurs de départ (pile de tonalité NAM neutre pour ces bandes) ; GAIN prend la place de A2 SIZE, la taille Full / Lite passe dans le clic droit (« A2 size »). Les réglages sans potard (BOOST, PRESENCE, MASTER, canal...) sont dans l'écran, cliquables. Captures ordinaires : façade inchangée.
 - Son : les poids sont recalculés dans le traitement audio et glissent en 2 x 10 ms sans vider la mémoire du réseau (ni coupure, ni craquement ; automation exacte, même au rendu hors ligne). Charge processeur d'une capture A2 ordinaire.
 - 10 nouveaux paramètres d'automation (« Capture gain », « Capture bass », « Capture boost »...) ; l'hôte affiche la valeur réelle. MIDI Learn sur chaque réglage ; un contrôleur assigné à BASS, MIDDLE ou TREBLE suit le potard, quelle que soit la capture. Projets et presets retrouvent les réglages.
@@ -14,7 +27,7 @@
 - GAIN STEP : la ligne d'état affiche le palier réellement choisi (elle pouvait afficher le palier précédent).
 
 ## 1.3.9 (24 déc. 2026)
-- Nouveau paramètre « Gain step », séparé de « A2 size ». Sur les captures paramétriques en paliers (conteneur de 3 modèles et plus, ex. Janus), le potard GAIN STEP règle ce paramètre, qui démarre au palier du milieu (neutre) au lieu du palier le plus haut. A2 SIZE garde son propre réglage (FULL par défaut) pour les captures A2 à 2 tailles.
+- Nouveau paramètre « Gain step », séparé de « A2 size ». Sur les captures paramétriques en paliers (conteneur de 3 modèles et plus), le potard GAIN STEP règle ce paramètre, qui démarre au palier du milieu (neutre) au lieu du palier le plus haut. A2 SIZE garde son propre réglage (FULL par défaut) pour les captures A2 à 2 tailles.
 - Le potard se rattache au bon paramètre à chaque changement de capture : automation et MIDI Learn séparés (« Gain step » / « A2 size »). Les projets enregistrés avec une capture en paliers repartent au palier du milieu.
 
 ## 1.3.8 (20 déc. 2026)

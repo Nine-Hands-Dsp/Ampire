@@ -7,7 +7,7 @@
 // (voir tools/mixform/mixform_panel_art.py qui fabrique le fond).
 // Fluidite : chaque commande est un composant qui ne redessine que lui-meme ; le fond (texte, graduations) est
 // une image en cache construite a l'ouverture et apres un changement de taille (jamais dans paint).
-// Potards : nh::Knob (calques qui tournent en direct + flou de mouvement), plus de filmstrip de 128 images.
+// Potards : nh::Knob (calques qui tournent en direct), plus de filmstrip de 128 images.
 // Inclus par PluginEditor.cpp apres LibraryView.h (utilise le namespace lv).
 // ============================================================================
 #include "MixFormDsp.h"
