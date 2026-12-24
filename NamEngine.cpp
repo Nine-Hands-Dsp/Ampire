@@ -1,6 +1,7 @@
 #include "NamEngine.h"
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
+#include <atomic>
 #if defined(NAM_ENABLE_A2_FAST)
  #include "NAM/standard/a2/model.h"       // core 0.7 : detection de la forme A2 (le calcul passe par nam-a2-engine)
 #endif
@@ -39,6 +40,85 @@ juce::String CaptureMeta::formatLine() const
     return parts.joinIntoString ("  |  ");
 }
 
+// ============================================================================ reglages des captures parametriques
+const char* const kCapIds[numCapSlots]   = { "capgain", "capbass", "capmiddle", "captreble", "capboost", "cappresence", "capmaster", "capctl1", "capctl2", "capctl3" };
+const char* const kCapNames[numCapSlots] = { "Capture gain", "Capture bass", "Capture middle", "Capture treble", "Capture boost", "Capture presence",
+                                             "Capture master", "Capture control 1", "Capture control 2", "Capture control 3" };
+
+float CapControl::toFile (float n) const noexcept
+{
+    n = juce::jlimit (0.0f, 1.0f, n);
+    if (! isSwitch) return (float) (lo + (hi - lo) * (double) n);
+    if (onIndex >= 0) return (float) (n > 0.5f ? onIndex : 1 - onIndex);          // marche / arret : 1 = marche
+    return (float) std::lround (n * (float) (options.size() - 1));
+}
+
+float CapControl::toNorm (double v) const noexcept
+{
+    if (! isSwitch) return (float) juce::jlimit (0.0, 1.0, (v - lo) / (hi - lo));
+    if (onIndex >= 0) return (int) std::lround (v) == onIndex ? 1.0f : 0.0f;
+    return (float) juce::jlimit (0.0, 1.0, v / (double) juce::jmax (1, options.size() - 1));
+}
+
+juce::String CapControl::text (float n) const
+{
+    if (isSwitch) return options[(int) std::lround (toFile (n))].toUpperCase();
+    const double v = toFile (n);
+    const double r = std::round (v * 10.0) / 10.0;
+    return std::abs (r - std::round (r)) < 0.05 ? juce::String ((int) std::lround (r)) : juce::String (r, 1);
+}
+
+namespace
+{
+    // chaque reglage du fichier prend la place de son nom ; les autres prennent les places libres
+    std::vector<CapControl> makeControls (const std::vector<nhp::Param>& params)
+    {
+        std::vector<CapControl> out;
+        bool used[numCapSlots] = {};
+        auto take = [&used] (CapControl& c, int slot) { if (c.slot < 0 && ! used[slot]) { c.slot = slot; used[slot] = true; } };
+        for (const auto& p : params)
+        {
+            CapControl c;
+            c.name = juce::String::fromUTF8 (p.name.c_str()).trim();
+            c.label = c.name.toUpperCase().substring (0, 12).trim();
+            c.isSwitch = p.isSwitch; c.lo = p.lo; c.hi = p.hi; c.def = p.def;
+            for (const auto& o : p.options) c.options.add (juce::String::fromUTF8 (o.c_str()).trim());
+            const auto n = c.name.toLowerCase();
+            auto is = [&n] (std::initializer_list<const char*> l) { for (auto* k : l) if (n == k) return true; return false; };
+            if (c.isSwitch)
+            {
+                if (c.options.size() == 2)
+                    for (int i = 0; i < 2; ++i)
+                        if ((c.options[i].equalsIgnoreCase ("on") && c.options[1 - i].equalsIgnoreCase ("off"))
+                            || (c.options[i].equalsIgnoreCase ("yes") && c.options[1 - i].equalsIgnoreCase ("no"))
+                            || (c.options[i] == "1" && c.options[1 - i] == "0")) c.onIndex = i;
+                if (n.contains ("boost")) { c.label = "BOOST"; take (c, capBoost); }
+            }
+            else if (is ({ "gain", "drive", "preamp", "pre gain", "pre-gain", "pregain", "distortion" })) take (c, capGain);
+            else if (is ({ "bass", "low", "lows" })) take (c, capBass);
+            else if (is ({ "middle", "mid", "mids" })) take (c, capMiddle);
+            else if (is ({ "treble", "high", "highs" })) take (c, capTreble);
+            else if (is ({ "presence" })) take (c, capPresence);
+            else if (n.contains ("master")) take (c, capMaster);
+            out.push_back (c);
+        }
+        for (auto& c : out) if (! c.isSwitch) take (c, capGain);               // pas de « Gain » : le premier autre reglage prend le potard
+        for (auto& c : out) for (int s : { (int) capExtra1, (int) capExtra2, (int) capExtra3, (int) capBoost, (int) capPresence, (int) capMaster }) take (c, s);
+        return out;
+    }
+
+    bool isCaptureFile (const juce::File& f) { return f.hasFileExtension ("nam;pnam"); }
+    std::atomic<juce::uint32> nextDataId { 1 };
+}
+
+void CaptureVoice::setControls (const float* norms) noexcept
+{
+    if (param == nullptr) return;
+    for (size_t i = 0; i < controls.size(); ++i)
+        if (controls[i].slot >= 0) fileValues[i] = controls[i].toFile (norms[controls[i].slot]);
+    param->setTarget (fileValues.data());
+}
+
 // ============================================================================ voix
 struct CaptureVoice::Impl
 {
@@ -55,6 +135,21 @@ CaptureVoice::~CaptureVoice() = default;
 
 void CaptureVoice::runModel (float** in, float** out, int n) noexcept
 {
+    // reglages d'une capture parametrique en mouvement : les poids glissent par pas de kStep echantillons
+    if (param != nullptr)
+    {
+        const bool moving = param->moving();
+        if (moving && n > nhp::Voice::kStep)
+        {
+            for (int at = 0; at < n; at += nhp::Voice::kStep)
+            {
+                float* a = in[0] + at; float* b = out[0] + at;
+                runModel (&a, &b, juce::jmin (nhp::Voice::kStep, n - at));
+            }
+            return;
+        }
+        param->advance (n);
+    }
     // n echantillons a la frequence de la capture : surechantillonnage optionnel, phases entrelacees
     impl->os.processMono (in[0], out[0], n, [this] (float** a, float** b, int m)
     {
@@ -185,6 +280,7 @@ namespace
         {
             const auto& t = md["training"];
             if (t.contains ("validation_esr") && t["validation_esr"].is_number()) m.esr = t["validation_esr"].get<double>();
+            else if (t.contains ("validation_esr_full") && t["validation_esr_full"].is_number()) m.esr = t["validation_esr_full"].get<double>();
             else if (t.contains ("validation_esr_final") && t["validation_esr_final"].is_number()) m.esr = t["validation_esr_final"].get<double>();
         }
     }
@@ -263,7 +359,8 @@ bool CaptureBuilder::readMeta (const juce::File& f, CaptureMeta& m)
             catch (...) {}
         }
     }
-    if (m.architecture == "SlimmableContainer") { m.slimmable = true; m.family = text.contains ("LeakyReLU") ? "A2" : "NAM"; m.isA2 = m.family == "A2"; }
+    if (nhp::Model::isParametric (m.architecture.toStdString())) { m.parametric = true; m.isA2 = true; m.family = "A2"; m.variant = "Parametric"; }
+    else if (m.architecture == "SlimmableContainer") { m.slimmable = true; m.family = text.contains ("LeakyReLU") ? "A2" : "NAM"; m.isA2 = m.family == "A2"; }
     else if (m.architecture == "WaveNet")
     {
         m.isA2 = text.contains ("LeakyReLU") && ! text.contains ("\"Tanh\"");
@@ -274,12 +371,54 @@ bool CaptureBuilder::readMeta (const juce::File& f, CaptureMeta& m)
     return true;
 }
 
+namespace
+{
+    // capture parametrique (.pnam) ; nullptr si le fichier est une capture NAM ordinaire
+    std::shared_ptr<CaptureData> loadParametric (const juce::File& f)
+    {
+        const auto text = f.loadFileAsString();
+        const int k = text.indexOf ("\"architecture\"");
+        bool parametric = f.hasFileExtension ("pnam");
+        if (! parametric && k >= 0)
+        {
+            const int a = text.indexOfChar (text.indexOfChar (k, ':'), '"');
+            parametric = nhp::Model::isParametric (text.substring (a + 1, text.indexOfChar (a + 1, '"')).toStdString());
+        }
+        if (! parametric) return nullptr;
+        auto data = std::make_shared<CaptureData>();
+        data->model = nhp::Model::parse (text.toStdString());
+        data->id = nextDataId++;
+        const auto& model = *data->model;
+        auto& m = data->meta;
+        m.path = f.getFullPathName();
+        m.fileName = f.getFileNameWithoutExtension();
+        m.fileKB = (double) f.getSize() / 1024.0;
+        m.sampleRate = model.sampleRate;
+        m.architecture = "HyperA2"; m.family = "A2"; m.isA2 = true; m.parametric = true;
+        m.breakpoints = model.breakpoints;
+        m.slimmable = ! m.breakpoints.empty();
+        if (! m.slimmable) m.variant = model.channels.front() == 3 ? "Lite" : "Full";
+        if (! model.metadata.empty()) readMetaJson (nlohmann::json::parse (model.metadata), m);
+        m.controls = makeControls (model.params);
+        // retard et polarite : plus grande taille, reglages de depart
+        std::vector<float> v;
+        for (const auto& p : model.params) v.push_back ((float) p.def);
+        auto voice = nhp::Voice::create (data->model, (int) model.channels.size() - 1, v.data());
+        auto dsp = voice->makePhase();
+        dsp->SetPrewarmOnReset (true);
+        dsp->Reset (m.sampleRate, 256);
+        measureLatency (*dsp, m.sampleRate, m);
+        return data;
+    }
+}
+
 std::shared_ptr<CaptureData> CaptureBuilder::load (const juce::File& f, juce::String& error)
 {
     if (! f.existsAsFile()) { error = "File not found: " + f.getFileName(); return nullptr; }
-    if (! f.hasFileExtension ("nam")) { error = "Not a .nam capture: " + f.getFileName(); return nullptr; }
+    if (! isCaptureFile (f)) { error = "Not a .nam capture: " + f.getFileName(); return nullptr; }
     try
     {
+        if (auto p = loadParametric (f)) return p;
         auto cfg = std::make_shared<nam::dspData>();
         nam::DspLoadOptions opt; opt.prewarm = false;
         auto dsp = nam::get_dsp (std::filesystem::u8path (f.getFullPathName().toStdString()), *cfg, opt);
@@ -308,6 +447,7 @@ std::shared_ptr<CaptureData> CaptureBuilder::load (const juce::File& f, juce::St
         dsp->Reset (m.sampleRate, 256);
         measureLatency (*dsp, m.sampleRate, m);
         data->config = cfg;
+        data->id = nextDataId++;
         return data;
     }
     catch (const std::exception& e) { error = juce::String (e.what()); }
@@ -318,11 +458,10 @@ std::shared_ptr<CaptureData> CaptureBuilder::load (const juce::File& f, juce::St
 }
 
 std::unique_ptr<CaptureVoice> CaptureBuilder::build (const CaptureData& d, double hostRate, int maxBlock,
-                                                     int osFactor, double size, juce::String& error)
+                                                     int osFactor, double size, const float* controls, juce::String& error)
 {
     try
     {
-        const auto& cfgIn = *static_cast<const nam::dspData*> (d.config.get());
         const auto& m = d.meta;
         const double modelRate = m.sampleRate > 0 ? m.sampleRate : 48000.0;
         osFactor = (osFactor == 2 || osFactor == 4) && m.phaseSafe ? osFactor : 1;
@@ -338,9 +477,30 @@ std::unique_ptr<CaptureVoice> CaptureBuilder::build (const CaptureData& d, doubl
         v->maxInner = inner;
         const int perPhase = inner;                     // chaque phase recoit inner echantillons (inner * os / os)
 
+        v->dataId = d.id;
+        if (d.model != nullptr)
+        {
+            v->controls = m.controls;
+            for (const auto& c : m.controls)
+            {
+                v->fileValues.push_back (controls != nullptr && c.slot >= 0 ? c.toFile (controls[c.slot]) : (float) c.def);
+                if (c.slot >= capBass && c.slot <= capTreble) v->ownBands |= 1 << (c.slot - capBass);
+            }
+            int sub = (int) m.breakpoints.size();       // meme regle que NAM Core : premiere taille au-dessus de « size »
+            for (size_t i = 0; i < m.breakpoints.size(); ++i) if (size < m.breakpoints[i]) { sub = (int) i; break; }
+            v->param = nhp::Voice::create (d.model, sub, v->fileValues.data());
+        }
         for (int p = 0; p < osFactor; ++p)
         {
-            nam::dspData copy = cfgIn;                  // get_dsp() consomme les poids
+            if (v->param != nullptr)
+            {
+                auto dsp = v->param->makePhase();
+                dsp->SetPrewarmOnReset (true);
+                dsp->Reset (modelRate, perPhase);
+                v->phases.push_back (std::move (dsp));
+                continue;
+            }
+            nam::dspData copy = *static_cast<const nam::dspData*> (d.config.get());   // get_dsp() consomme les poids
             nam::DspLoadOptions opt; opt.prewarm = false;
             auto dsp = nam::get_dsp (copy, opt);
             if (dsp == nullptr) { error = "Could not build the model"; return nullptr; }
@@ -363,7 +523,10 @@ std::unique_ptr<CaptureVoice> CaptureBuilder::build (const CaptureData& d, doubl
         v->impl->innerFn = [raw] (float** a, float** b, int n) { raw->runModel (a, b, n); };
         if (v->impl->resample)
         {
-            v->impl->resampler.Reset (hostRate, v->maxBlock);   // pre-remplit avec du silence via FallbackFunc
+            // pre-remplit avec du silence, en lisant « latence » echantillons (jusqu'a ~70 a 192 kHz) dans un tampon de la
+            // taille du bloc : avec des blocs plus petits (<= 64), il lisait au-dela et envoyait des valeurs aberrantes
+            // dans la capture. 512 au moins ; sans effet sur la latence ni sur la suite (ProcessBlock suit la taille reelle).
+            v->impl->resampler.Reset (hostRate, juce::jmax (512, v->maxBlock));
             v->resLatency = v->impl->resampler.GetLatency();
         }
         v->modelDelay = m.latencyMeasured ? (int) std::lround (m.latency * hostRate / modelRate) : 0;

@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.3.10"
+VERSION = "1.4.0"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -122,7 +122,8 @@ def opt(n, out):
     return os.path.join(MA, out)
 snd_img, lis_img = opt("bysound.png", "ampire_bysound.png"), opt("listen.png", "ampire_listen.png")
 rec_img, take_img, loop_img = opt("record.png", "ampire_record.png"), opt("take.png", "ampire_take.png"), opt("takeloop.png", "ampire_takeloop.png")
-for p in (t3k_img, t3kc_img, mf_img, snd_img, lis_img, rec_img, take_img, loop_img):
+pn_img = opt("pnam.png", "ampire_pnam.png")      # capture parametrique (1.4.0)
+for p in (pn_img, t3k_img, t3kc_img, mf_img, snd_img, lis_img, rec_img, take_img, loop_img):
     if os.path.abspath(p) != os.path.abspath(os.path.join(MA, os.path.basename(p))): shutil.copy(p, os.path.join(MA, os.path.basename(p)))
 
 def img(path, width):
@@ -154,7 +155,7 @@ DL = "https://github.com/Nine-Hands-Dsp/Ampire/releases/latest/download/"
 # ---------------------------------------------------------------- contenu (conforme au code livre)
 story = [NextPageTemplate("p"), Spacer(1, 1), PageBreak()]
 story += [P("1. Présentation", "h1"),
-    P("<b>AMPIRE</b> est un plugin NINE HANDS | DSP qui charge des captures <b>Neural Amp Modeler</b> (fichiers <b>.nam</b>) : amplis, préamplis, pédales ou chaînes complètes, pour guitare comme pour basse. Il lit les captures <b>A1</b> (WaveNet et LSTM) et les nouvelles captures <b>A2</b>, calculées par le moteur NAM A2 Engine de TONE3000 (environ 6 fois plus rapide sur les A2) avec NeuralAmpModelerCore 0.7."),
+    P("<b>AMPIRE</b> est un plugin NINE HANDS | DSP qui charge des captures <b>Neural Amp Modeler</b> (fichiers <b>.nam</b> et <b>.pnam</b>) : amplis, préamplis, pédales ou chaînes complètes, pour guitare comme pour basse. Il lit les captures <b>A1</b> (WaveNet et LSTM) et les nouvelles captures <b>A2</b>, calculées par le moteur NAM A2 Engine de TONE3000 (environ 6 fois plus rapide sur les A2) avec NeuralAmpModelerCore 0.7."),
     P("Le son est celui du moteur NAM d'origine, sans rien ajouter : mesuré sur de vraies captures A1 et A2, l'écart entre Ampire et NeuralAmpModelerCore est inférieur à −110 dB (hors gain de normalisation). Autour du modèle, Ampire ajoute le confort d'un vrai ampli : potards INPUT / OUTPUT, pile de tonalité BASS / MIDDLE / TREBLE (celle du plugin NAM d'origine), choix de la taille des captures A2, anti-repliement sans latence, bibliothèque de captures avec recherche et favoris, téléchargement direct des tones TONE3000, presets, vu-mètres à LEDs et MIDI Learn."),
     P("Dans REAPER, l'inverseur <b>STACK</b> affiche l'<b>Impulse</b> de la même piste (le chargeur d'IR NINE HANDS | DSP) collé sous la façade d'Ampire : ampli et baffle se règlent dans une seule fenêtre."),
     P("2. Installation", "h1")]
@@ -168,7 +169,7 @@ story.append(PageBreak())
 
 story += [P("3. Vue d'ensemble de l'interface", "h1"), img(annotated, W), Spacer(1, 3 * mm),
     table([["#", "Élément", "Rôle"],
-        ["1", "Écran", "Capture chargée : nom, matériel / type / son, puis format (A1 / A2, taille), fréquence, anti-repliement, calibration, ESR. Clic = bibliothèque ; déposez un .nam dessus pour le charger."],
+        ["1", "Écran", "Capture chargée : nom, matériel / type / son, puis format (A1 / A2, taille), fréquence, anti-repliement, calibration, ESR. Clic = bibliothèque ; déposez un .nam ou un .pnam dessus pour le charger."],
         ["2", "Zone d'état", "CPU, fréquence du projet, anti-repliement et latence ; affiche aussi les messages (réglage modifié, MIDI Learn…)."],
         ["3", "MixForm", "Bouton marche / arrêt (à gauche) : met MixForm en service ou le coupe ; en service, son icône s'allume à la couleur des LED (réglages LED colour et LED glow). Bouton MixForm : ouvre le panneau MixForm, mise en forme du son de sortie (chapitre 4, MixForm)."],
         ["4", "Bibliothèque", "Ouvre la bibliothèque de captures et l'onglet TONE3000."],
@@ -177,7 +178,7 @@ story += [P("3. Vue d'ensemble de l'interface", "h1"), img(annotated, W), Spacer
         ["9", "INPUT", "Gain d'entrée, −20 à +20 dB."],
         ["10 – 12", "BASS / MIDDLE / TREBLE", "Pile de tonalité, 0 à 10 (5 = neutre)."],
         ["13", "OUTPUT", "Volume de sortie, −40 à +40 dB."],
-        ["14", "A2 SIZE", "Taille des captures A2 « slimmables » (LITE / FULL), ou GAIN STEP sur les conteneurs à plusieurs sous-modèles."],
+        ["14", "A2 SIZE", "Taille des captures A2 « slimmables » (LITE / FULL), ou GAIN STEP sur les conteneurs à plusieurs sous-modèles, ou GAIN de l'ampli sur une capture paramétrique (chapitre 5)."],
         ["15", "STACK", "Mode stack avec Impulse (REAPER), diode allumée quand il est actif."],
         ["16", "POWER", "Ampire en marche / bypass, diode allumée en marche."]], [12 * mm, 38 * mm, W - 50 * mm]),
     P("Clic droit n'importe où sur l'interface : menu des réglages (chapitre 9).", "small"),
@@ -189,7 +190,7 @@ story += [P("4. Captures, bibliothèque et TONE3000", "h1"),
     P("Charger une capture", "h2"),
     *bullets(["<b>Bibliothèque</b> : clic sur l'écran ou sur le bouton bibliothèque.",
               "<b>Flèches</b> : capture précédente / suivante, dans l'ordre de la bibliothèque (filtres et recherche compris).",
-              "<b>Glisser-déposer</b> d'un fichier .nam sur l'interface.",
+              "<b>Glisser-déposer</b> d'un fichier .nam ou .pnam sur l'interface.",
               "Le chargement se fait en arrière-plan, sans couper le son ; le passage d'une capture à l'autre (comme un changement de taille ou d'anti-repliement) se fait par un fondu de 30 ms, sans clic. Pendant le chargement, l'écran affiche <b>LOADING...</b>",
               "La capture est enregistrée <b>dans le projet</b> (et dans les presets) : le projet se rouvre avec le bon son même si le fichier a été déplacé."]),
     P("La bibliothèque", "h2"), img(lib_img, W * 0.82), P("La bibliothèque : dossiers, sous-dossiers et captures.", "small"),
@@ -256,6 +257,15 @@ for h, x in [("INPUT", "Gain d'entrée avant la capture, de <b>−20 à +20 dB</
              ("A2 SIZE", "Les captures A2 « slimmables » contiennent plusieurs tailles du même modèle : <b>FULL</b> = la meilleure qualité, <b>LITE</b> = moins de CPU. Sur un conteneur à plusieurs sous-modèles (par exemple une échelle de gains), le potard devient <b>GAIN STEP</b> et choisit le sous-modèle (<b>n / N</b>, de LOW à HIGH). GAIN STEP est un réglage à part (« Gain step » dans l'automation et le MIDI Learn) : il démarre au palier du milieu, le neutre, et ne touche pas au réglage A2 SIZE, qui démarre à FULL. Le passage se fait par fondu. Le potard est grisé quand la capture n'a qu'une taille (A1, LSTM, A2 simple).")]:
     story += [P(h, "h2"), P(x)]
 story += [KeepTogether([img(a2_img, W * 0.62), P("A2 SIZE sur une capture A2 slimmable (FULL), puis GAIN STEP sur un conteneur à plusieurs sous-modèles.", "small")])]
+story += [KeepTogether([P("Captures paramétriques (.pnam) : les vrais réglages de l'ampli", "h2"), img(pn_img, W * 0.82),
+                        P("Une capture paramétrique de Rivera KR7 : BASS, MIDDLE, TREBLE et GAIN sont ceux de l'ampli, BOOST est dans l'écran.", "small")]),
+    P("Une capture ordinaire fige l'ampli dans une position. Une capture <b>paramétrique</b> contient ses réglages, sans paliers : tourner le potard change le son comme sur l'ampli. Ampire lit les fichiers <b>.pnam</b> au format <b>HyperA2</b> (basés sur NAM A2, FULL et LITE). Un fichier d'un autre format paramétrique affiche un message d'erreur dans l'écran."),
+    *bullets(["<b>BASS / MIDDLE / TREBLE</b> commandent les réglages de l'ampli capturé, avec leur propre échelle (souvent 1 à 10). La pile de tonalité NAM est neutre pour ces bandes. Si la capture n'a pas l'un de ces réglages, le potard garde son rôle habituel.",
+              "<b>GAIN</b> prend la place de A2 SIZE. La taille FULL / LITE se choisit alors dans clic droit &gt; <b>A2 size</b>.",
+              "<b>Dans l'écran</b> : les autres réglages (BOOST, PRESENCE, MASTER, canal...). Un interrupteur s'allume ou s'éteint d'un clic (point bleu = en marche) ; un réglage continu se règle en glissant vers le haut ou le bas, ou à la molette.",
+              "Charger la capture met tous ses réglages à leurs valeurs de départ ; <b>double-clic</b> sur un potard pour y revenir. Un projet ou un preset retrouve les réglages enregistrés.",
+              "<b>Automation</b> : paramètres « Capture gain », « Capture bass », « Capture boost »... ; l'hôte affiche la vraie valeur (7.5, ON). <b>MIDI Learn</b> : clic droit sur le réglage. Le contrôleur assigné à BASS, MIDDLE ou TREBLE suit le potard, quelle que soit la capture.",
+              "Tourner un réglage ne coupe pas le son : les valeurs glissent en quelques centièmes de seconde. La charge processeur est celle d'une capture A2 ordinaire."])]
 
 story += [P("6. STACK et POWER", "h1"), img(sw_img, W * 0.82),
     P("POWER en bas (bypass), POWER en haut (en marche), puis STACK en haut (Impulse affiché sous Ampire).", "small"),
@@ -288,6 +298,7 @@ mn = Table([[img(menu_img, 66 * mm),
         ["Output level", "Raw, Normalized, Calibrated (chapitre 8)."],
         ["Input calibration", "Calibration d'entrée et niveau de l'interface (chapitre 8)."],
         ["Input channel", "Left (par défaut), Right ou L + R (somme) pour une piste stéréo."],
+        ["A2 size", "Full ou Lite, sur une capture paramétrique (chapitre 5)."],
         ["Tone stack", "Met en circuit / hors circuit BASS / MIDDLE / TREBLE."],
         ["Colours &amp; glow", "Couleur des diodes POWER / STACK et de leur halo (Off, Low, Medium, High) ; couleur des LEDs des vu-mètres et des 3 LEDs de saturation."],
         ["Capture folder", "Dossier par défaut, Choose default capture folder..., Use this capture's folder as default, Rescan library."],
@@ -329,7 +340,7 @@ story += [P("13. Conseils d'utilisation", "h1"),
               "Une capture A2 slimmable en LITE réduit nettement la charge CPU, pratique pour plusieurs instances."], "tip"),
     KeepTogether([P("14. Caractéristiques techniques", "h1"),
         table([["Format", "VST3 (Windows, macOS), Audio Unit (macOS), 64 bits ; macOS universel (Apple Silicon et Intel)"],
-               ["Captures", ".nam : A1 (WaveNet, LSTM), A2 (moteur NAM A2 Engine de TONE3000, NeuralAmpModelerCore 0.7), A2 slimmables et conteneurs à plusieurs sous-modèles"],
+               ["Captures", ".nam : A1 (WaveNet, LSTM), A2 (moteur NAM A2 Engine de TONE3000, NeuralAmpModelerCore 0.7), A2 slimmables et conteneurs à plusieurs sous-modèles ; .pnam : captures paramétriques HyperA2"],
                ["TONE3000", "Favoris, tones synchronisés, créés, tendances, nouveautés ; recherche par le son (fichier de 2 à 30 s, dernier riff de 30 s, prise enregistrée sur l'instant jusqu'à 30 s et rejouée en boucle) ; écoute avant téléchargement"],
                ["Commandes", "INPUT −20…+20 dB ; BASS / MIDDLE / TREBLE 0…10 ; OUTPUT −40…+40 dB ; A2 SIZE ; STACK ; POWER"],
                ["Entrée / sortie", "Mono traité (canal gauche, droit ou somme), sortie sur les deux canaux"],

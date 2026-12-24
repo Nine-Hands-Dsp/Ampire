@@ -1,5 +1,14 @@
 # Ampire - historique des modifications
 
+## 1.4.0 (24 déc. 2026)
+- Captures paramétriques à réglage continu : Ampire lit les fichiers .pnam au format HyperA2 (réseau NAM A2 dont les poids sont recalculés selon la position des réglages). Vérifié avec la capture Rivera KR7 de 2dor (Gain, Bass, Middle, Treble, Gain-Boost). Les autres formats paramétriques affichent un message dans l'écran.
+- Façade : BASS, MIDDLE et TREBLE deviennent les réglages de l'ampli capturé, avec son échelle et ses valeurs de départ (pile de tonalité NAM neutre pour ces bandes) ; GAIN prend la place de A2 SIZE, la taille Full / Lite passe dans le clic droit (« A2 size »). Les réglages sans potard (BOOST, PRESENCE, MASTER, canal...) sont dans l'écran, cliquables. Captures ordinaires : façade inchangée.
+- Son : les poids sont recalculés dans le traitement audio et glissent en 2 x 10 ms sans vider la mémoire du réseau (ni coupure, ni craquement ; automation exacte, même au rendu hors ligne). Charge processeur d'une capture A2 ordinaire.
+- 10 nouveaux paramètres d'automation (« Capture gain », « Capture bass », « Capture boost »...) ; l'hôte affiche la valeur réelle. MIDI Learn sur chaque réglage ; un contrôleur assigné à BASS, MIDDLE ou TREBLE suit le potard, quelle que soit la capture. Projets et presets retrouvent les réglages.
+- Bibliothèque, flèches, glisser-déposer et « Load a single file » acceptent les .pnam.
+- Correction : à 88,2 kHz et plus avec un petit tampon audio (64 ou moins), le chargement d'une capture à 48 kHz pouvait envoyer une forte salve de bruit (le rééchantillonneur lisait au-delà de son tampon). Présent dans les versions précédentes.
+- Correction : menu MIDI, « Learn: Power » est de nouveau en dernier avec la bonne icône (décalé depuis la 1.3.9).
+
 ## 1.3.10 (24 déc. 2026)
 - Potard A2 SIZE / GAIN STEP : quand on change de capture avec la bibliothèque ou MixForm ouvert, il ne passe plus par-dessus la fenêtre.
 - GAIN STEP : la ligne d'état affiche le palier réellement choisi (elle pouvait afficher le palier précédent).
@@ -7,9 +16,6 @@
 ## 1.3.9 (24 déc. 2026)
 - Nouveau paramètre « Gain step », séparé de « A2 size ». Sur les captures paramétriques en paliers (conteneur de 3 modèles et plus, ex. Janus), le potard GAIN STEP règle ce paramètre, qui démarre au palier du milieu (neutre) au lieu du palier le plus haut. A2 SIZE garde son propre réglage (FULL par défaut) pour les captures A2 à 2 tailles.
 - Le potard se rattache au bon paramètre à chaque changement de capture : automation et MIDI Learn séparés (« Gain step » / « A2 size »). Les projets enregistrés avec une capture en paliers repartent au palier du milieu.
-
-## À faire plus tard
-- Captures paramétriques à réglage continu (gain ou autre réglage passé en entrée du modèle) : le moteur ne les gère pas encore ; seuls les paliers (3 modèles et plus) fonctionnent. Demandera du développement en plus dans le moteur NAM.
 
 ## 1.3.8 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.

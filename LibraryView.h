@@ -612,7 +612,7 @@ private:
         if (! root.isDirectory())
         {
             text (g, "Choose your capture folder", 747, 270, pop (2, 22), TXT, 1, 900);
-            text (g, "Ampire lists every .nam file in it, subfolders included.", 747, 306, pop (0, 15), DIM, 1, 900);
+            text (g, "Ampire lists every .nam and .pnam file in it, subfolders included.", 747, 306, pop (0, 15), DIM, 1, 900);
             rr (g, box (607, 336, 887, 382), 11, hover == hChoose ? ACC.brighter (0.15f) : ACC);
             icon (g, iFolder, 641, 359, 18, INK, 2.4f);
             text (g, "CHOOSE FOLDER", 761, 360, pop (2, 15), INK, 1, 220);
@@ -1285,7 +1285,7 @@ private:
         audAnyLoaded = false;
         const juce::File prev (audPrevPath);
         if (audPrevPath.isEmpty()) proc.clearCapture (targetSlot);
-        else if (! audPrevEmbedded && prev.existsAsFile()) proc.loadCapture (targetSlot, prev);
+        else if (! audPrevEmbedded && prev.existsAsFile()) proc.loadCapture (targetSlot, prev, true);
         else if (audPrevState.getSize() > 0) proc.setStateInformation (audPrevState.getData(), (int) audPrevState.getSize());
         repaint();
     }
@@ -1789,7 +1789,7 @@ private:
         t3k::Local l;
         if (! client->findLocal (t.id, l)) return;
         if (t.formatBadge() == "IR") { l.folder.revealToUser(); return; }
-        auto files = l.folder.findChildFiles (juce::File::findFiles, false, "*.nam");
+        auto files = l.folder.findChildFiles (juce::File::findFiles, false, "*.nam;*.pnam");
         if (files.isEmpty()) { l.folder.revealToUser(); return; }
         std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; });
         juce::File pick = files[0];
@@ -1822,7 +1822,7 @@ private:
             else if (r == 3) sp->proc.library.getRoot().revealToUser();
             else if (r == 2)
             {
-                sp->chooser = std::make_unique<juce::FileChooser> ("Load NAM capture", sp->proc.startFolder (sp->targetSlot), "*.nam");
+                sp->chooser = std::make_unique<juce::FileChooser> ("Load NAM capture", sp->proc.startFolder (sp->targetSlot), "*.nam;*.pnam");
                 sp->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [sp] (const juce::FileChooser& fc)
                 {
                     if (sp == nullptr) return;

@@ -174,7 +174,7 @@ void CaptureLibrary::run()
     const auto dir = getRoot();
     juce::Array<CaptureMeta> found;
     int sinceUpdate = 0;
-    for (const auto& entry : juce::RangedDirectoryIterator (dir, true, "*.nam", juce::File::findFiles))
+    for (const auto& entry : juce::RangedDirectoryIterator (dir, true, "*.nam;*.pnam", juce::File::findFiles))
     {
         if (threadShouldExit()) { scanning = false; return; }
         const auto f = entry.getFile();
