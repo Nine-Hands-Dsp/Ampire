@@ -104,6 +104,7 @@ namespace
     const juce::Rectangle<float> rLcd[1] = { R (58, 212, 3080, 537) };
     const juce::Rectangle<float> rRow[1] = { R (50, 204, 3088, 545) };
     constexpr float kInfoX = 212.0f, kDividerX = 2200.0f, kStatusCx = 2640.0f;
+    constexpr float kLcdCtlX = kDividerX - 330.0f;     // reglages d'une capture parametrique (colonne de droite de l'ecran)
     const juce::Rectangle<float> rLcdInfo = R (212, 212, 2160, 537);
     const juce::Rectangle<float> rStatus = R (2210, 214, 3076, 535), rStatusText = R (2230, 214, 3056, 535);
     // design v006 : navigation descendue (y 417) ; au-dessus (y 263, maquette Reloaded v006) : marche / arret de MixForm puis MixForm
@@ -217,6 +218,7 @@ public:
     Knob (AmpireProcessor& p, const char* id, int learn) : ParamControl (p, id, learn) {}
     std::function<juce::String (float)> format;   // texte de la ligne d'etat
     bool dimmed = false;                           // SIZE sans capture A2 : repere grise
+    float startNormValue = -1.0f;                  // double-clic : valeur de depart de la capture (< 0 : celle du parametre)
 
     void paint (juce::Graphics& g) override
     {
@@ -306,7 +308,7 @@ public:
         setNorm (startNorm - (float) e.getDistanceFromDragStartY() / sens + (float) e.getDistanceFromDragStartX() / (sens * 2.0f));
     }
     void mouseUp (const juce::MouseEvent&) override { if (dragging) attachment.endGesture(); dragging = false; }
-    void mouseDoubleClick (const juce::MouseEvent&) override { attachment.setValueAsCompleteGesture (param.convertFrom0to1 (param.getDefaultValue())); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { attachment.setValueAsCompleteGesture (param.convertFrom0to1 (startNormValue >= 0.0f ? startNormValue : param.getDefaultValue())); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         attachment.beginGesture(); setNorm (norm() + w.deltaY * 0.05f); attachment.endGesture();
@@ -543,6 +545,69 @@ public:
     }
 };
 
+// ---- reglage d'une capture parametrique affiche dans l'ecran (ce qui n'a pas de potard sur la facade) :
+//      interrupteur = point bleu + nom, un clic l'allume ou l'eteint ; reglage continu = nom + valeur, on glisse vers le
+//      haut ou le bas (molette, double-clic = valeur de depart). Clic droit : MIDI Learn.
+class LcdControl : public ParamControl
+{
+public:
+    LcdControl (AmpireProcessor& p, int capSlot) : ParamControl (p, kCapIds[capSlot], AmpireProcessor::learnForCap (capSlot)) {}
+    CapControl spec;
+    void paint (juce::Graphics& g) override
+    {
+        static const juce::Font& f = *new juce::Font (emSemi (D (44.0f)));   // jamais detruite : pas de liberation de police au dechargement du plugin
+        const auto r = getLocalBounds().toFloat();
+        const float base = 0.5f * (r.getHeight() + D (32.0f));               // capitales centrees dans la ligne
+        const float hover = isMouseOver() || isMouseButtonDown() ? 1.0f : 0.92f;
+        auto line = [&] (const juce::String& t, float x, float alpha)
+        {
+            g.setFont (f); g.setColour (kSilk.withAlpha (alpha));
+            juce::GlyphArrangement ga;
+            ga.addFittedText (f, t, x, base - f.getAscent(), r.getRight() - x, f.getHeight(), juce::Justification::topLeft, 1, 0.8f);
+            ga.draw (g);
+        };
+        if (spec.isSwitch && spec.onIndex >= 0)
+        {
+            const bool on = norm() > 0.5f;
+            const float d = D (26.0f), y = base - D (16.0f) - d * 0.5f;
+            g.setColour (on ? juce::Colour (0xff4fc3f7) : kSilk.withAlpha (0.28f));
+            g.fillEllipse (0.0f, y, d, d);
+            line (spec.label, D (46.0f), (on ? 1.0f : 0.5f) * hover);
+        }
+        else line (spec.label + "  " + spec.text (norm()), 0.0f, hover);
+        if (LearnBlink::shown (proc, learnIdx)) LearnBlink::draw (g, r, 3.0f);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu()) { showContextMenu (*this, learnIdx); return; }
+        if (spec.isSwitch)
+        {
+            const int n = spec.options.size();
+            const float next = spec.onIndex >= 0 ? (norm() > 0.5f ? 0.0f : 1.0f)
+                                                 : (float) (((int) std::lround (spec.toFile (norm())) + 1) % n) / (float) juce::jmax (1, n - 1);
+            attachment.setValueAsCompleteGesture (next);
+            return;
+        }
+        dragging = true; startNorm = norm(); attachment.beginGesture();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging) setNorm (startNorm - (float) e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 900.0f : 200.0f));
+    }
+    void mouseUp (const juce::MouseEvent&) override { if (dragging) attachment.endGesture(); dragging = false; repaint(); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { if (! spec.isSwitch) attachment.setValueAsCompleteGesture (spec.defNorm()); }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        if (spec.isSwitch) return;
+        attachment.beginGesture(); setNorm (norm() + w.deltaY * 0.05f); attachment.endGesture();
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+private:
+    bool dragging = false;
+    float startNorm = 0.0f;
+};
+
 class AmpireContent : public juce::Component,
                       public juce::FileDragAndDropTarget,
                       private juce::Timer
@@ -562,30 +627,8 @@ public:
         gear.proc = &proc;
         // plus de bouton de reglages : le menu complet (reglages, presets, couleurs, MIDI, taille) s'ouvre au clic droit
 
-        // ---- plaque : potards
-        struct K { const char* id; int learn; const char* name; };
-        // les commandes du plugin NAM officiel (A1 et A2) : rien d'autre
-        const K defs[6] = { { "input", AmpireProcessor::lInput, "INPUT" },
-                            { "bass", AmpireProcessor::lBass, "BASS" }, { "middle", AmpireProcessor::lMiddle, "MIDDLE" },
-                            { "treble", AmpireProcessor::lTreble, "TREBLE" }, { "output", AmpireProcessor::lOutput, "OUTPUT" },
-                            { "size", AmpireProcessor::lSize, "A2 SIZE" } };
-        for (int i = 0; i < 6; ++i)
-        {
-            knobs[i] = std::make_unique<Knob> (proc, defs[i].id, defs[i].learn);
-            const int col = i;
-            knobs[i]->setBounds (toInt ({ kKnobX[col] - D (kKnobBox) * 0.5f, kKnobY - D (kKnobBox) * 0.5f, D (kKnobBox), D (kKnobBox) }));
-            addChildComponent (*knobs[i]);
-            auto* k = knobs[i].get();
-            const juce::String name (defs[i].name);
-            const bool isSize = i == 5;
-            if (isSize) { k->onValue = [this] { onSizeValue(); }; continue; }
-            k->onValue = [this, k, name]
-            {
-                const auto& prm = k->param;
-                askRepaint (valueArea (k == knobs[0].get() ? 0 : k == knobs[1].get() ? 1 : k == knobs[2].get() ? 2 : k == knobs[3].get() ? 3 : 4));
-                showStatus (name + "   " + prm.getText (prm.getValue(), 32) + " " + prm.getLabel());
-            };
-        }
+        // ---- plaque : potards (les commandes du plugin NAM officiel, ou celles de l'ampli d'une capture parametrique)
+        for (int i = 0; i < 6; ++i) makeKnob (i, -1);
         // ---- plaque : inverseurs + voyant
         addAndMakeVisible (power);
         power.setBounds (toInt ({ kSwPower.x - kToggleSprite * 0.5f, kSwPower.y - kToggleSprite * 0.5f, kToggleSprite, kToggleSprite }));
@@ -627,6 +670,15 @@ public:
         addAndMakeVisible (stackBtn);
         stackBtn.setBounds (toInt ({ kSwStack.x - kToggleSprite * 0.5f, kSwStack.y - kToggleSprite * 0.5f, kToggleSprite, kToggleSprite }));
         stackBtn.onClick = [this] { if (auto* ed = findParentComponentOfClass<AmpireEditor>()) ed->toggleStack(); };
+
+        // ---- ecran : reglages d'une capture parametrique sans potard (BOOST, PRESENCE, MASTER...)
+        for (int c = capBoost; c < numCapSlots; ++c)
+        {
+            auto& l = lcdCtl[c - capBoost];
+            l = std::make_unique<LcdControl> (proc, c);
+            addChildComponent (*l);
+            l->onValue = [this, k = l.get()] { if (k->isVisible() && ! proc.isApplyingDefaults()) showStatus (k->spec.label + "   " + k->spec.text (k->norm())); };
+        }
 
         addChildComponent (library);
         library.setBounds (0, 0, kW, kH);
@@ -687,6 +739,7 @@ public:
             if (sign && r1 > 0.04f) t = "+" + t;
             return t;
         };
+        if (const auto* c = knobControl (i)) return c->text (prm.getValue());
         if (i == 0 || i == 4) return num (v, true);
         if (i < 4) return num (v, false);
         const int n = numSizes();
@@ -727,7 +780,7 @@ public:
     {
         static const juce::Font& f = *new juce::Font (silkFont (36.0f));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         for (int i = 0; i < 6; ++i)
-            silkText (g, knobValueText (i), kKnobXd[i], kValueBase, f, (i == 5 && numSizes() < 2) ? 0.40f : 1.0f);
+            silkText (g, knobValueText (i), kKnobXd[i], kValueBase, f, knobs[i]->dimmed ? 0.40f : 1.0f);
     }
     static juce::String minusSign (juce::String t) { return t.replace ("-", juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92"))); }
     static float scaleX (int i, int side) { return kKnobXd[i] + (side == 0 ? -1.0f : 1.0f) * kDotR * std::sin (juce::degreesToRadians (120.0f)); }
@@ -739,9 +792,10 @@ public:
         const char* scales[5][2] = { { "-20", "+20" }, { "0", "10" }, { "0", "10" }, { "0", "10" }, { "-40", "+40" } };
         for (int i = 0; i < 5; ++i)
         {
-            silkText (g, names[i], kKnobXd[i], kTitleBase, title);
-            silkText (g, minusSign (scales[i][0]), scaleX (i, 0), kScaleBase, small);
-            silkText (g, minusSign (scales[i][1]), scaleX (i, 1), kScaleBase, small);
+            const auto* c = knobControl (i);
+            silkText (g, c != nullptr ? c->label : juce::String (names[i]), kKnobXd[i], kTitleBase, title);
+            silkText (g, c != nullptr ? c->text (0.0f) : minusSign (scales[i][0]), scaleX (i, 0), kScaleBase, small);
+            silkText (g, c != nullptr ? c->text (1.0f) : minusSign (scales[i][1]), scaleX (i, 1), kScaleBase, small);
         }
         silkText (g, "STACK", 2954.0f, kTitleBase, title);
         silkText (g, "POWER", 3174.0f, kTitleBase, title);
@@ -790,26 +844,75 @@ public:
         else if (n == 2) showStatus (juce::String ("A2 SIZE   ") + (st == 1 ? "FULL (best quality)" : "LITE (less CPU)"));
         else showStatus ("GAIN STEP   " + juce::String (st + 1) + " / " + juce::String (n));
     }
-    // le potard est rattache au bon parametre a chaque changement de capture (ses reglages, son MIDI Learn)
-    void rebindSizeKnob()
+    // ---- captures parametriques : reglage de l'ampli capture tenu par un potard (BASS, MIDDLE, TREBLE, GAIN), sinon nullptr
+    static int capOfKnob (int i) { return i == 1 ? capBass : i == 2 ? capMiddle : i == 3 ? capTreble : i == 5 ? capGain : -1; }
+    const CapControl* knobControl (int i) const { return capOfKnob (i) >= 0 && info[0].loaded ? info[0].meta.control (capOfKnob (i)) : nullptr; }
+    juce::Rectangle<int> knobLabelArea (int i) const { return toInt (R (kKnobXd[i] - 200.0f, 640.0f, kKnobXd[i] + 200.0f, 1110.0f)); }
+
+    // (re)cree le potard i sur le parametre qu'il commande ; z = rang parmi les composants, -1 = au-dessus
+    void makeKnob (int i, int z)
     {
-        const bool gain = numSizes() > 2;
-        if (gain == sizeIsGain && knobs[5] != nullptr) return;
-        sizeIsGain = gain;
-        const auto b = knobs[5]->getBounds();
-        const bool vis = knobs[5]->isVisible(), dim = knobs[5]->dimmed;
-        auto fmt = knobs[5]->format;
-        const int z = getIndexOfChildComponent (knobs[5].get());      // meme rang : jamais par-dessus la bibliotheque ou MixForm
-        removeChildComponent (knobs[5].get());
-        knobs[5] = std::make_unique<Knob> (proc, gain ? "gainstep" : "size", gain ? AmpireProcessor::lGainStep : AmpireProcessor::lSize);
-        knobs[5]->format = fmt;
-        knobs[5]->dimmed = dim;
-        knobs[5]->onValue = [this] { onSizeValue(); };
-        knobs[5]->setBounds (b);
-        addChildComponent (*knobs[5], z);
-        knobs[5]->setVisible (vis);
-        askRepaint (sizeLabelArea());
-        askRepaint (valueArea (5));
+        static const char* const ids[6] = { "input", "bass", "middle", "treble", "output", "size" };
+        static const int learns[6] = { AmpireProcessor::lInput, AmpireProcessor::lBass, AmpireProcessor::lMiddle, AmpireProcessor::lTreble, AmpireProcessor::lOutput, AmpireProcessor::lSize };
+        const auto* c = knobControl (i);
+        const char* id = c != nullptr ? kCapIds[c->slot] : i == 5 ? sizeParamId() : ids[i];
+        const int learn = c != nullptr ? AmpireProcessor::learnForCap (c->slot) : i == 5 && numSizes() > 2 ? (int) AmpireProcessor::lGainStep : learns[i];
+        const bool vis = knobs[i] != nullptr && knobs[i]->isVisible();
+        if (knobs[i] != nullptr) removeChildComponent (knobs[i].get());
+        knobs[i] = std::make_unique<Knob> (proc, id, learn);
+        knobIds[i] = id;
+        auto* k = knobs[i].get();
+        k->setBounds (toInt ({ kKnobX[i] - D (kKnobBox) * 0.5f, kKnobY - D (kKnobBox) * 0.5f, D (kKnobBox), D (kKnobBox) }));
+        if (c != nullptr)
+            k->onValue = [this, i, k]
+            {
+                askRepaint (valueArea (i));
+                if (const auto* cc = knobControl (i); cc != nullptr && ! proc.isApplyingDefaults()) showStatus (cc->label + "   " + cc->text (k->norm()));
+            };
+        else if (i == 5) k->onValue = [this] { onSizeValue(); };
+        else
+            k->onValue = [this, i, k, name = juce::String (ids[i]).toUpperCase()]
+            {
+                const auto& prm = k->param;
+                askRepaint (valueArea (i));
+                showStatus (name + "   " + prm.getText (prm.getValue(), 32) + " " + prm.getLabel());
+            };
+        addChildComponent (*k, z);
+        k->setVisible (vis);
+    }
+
+    // chaque potard est rattache au bon parametre a chaque changement de capture (ses reglages, son MIDI Learn)
+    void rebindKnobs()
+    {
+        for (int i : { 1, 2, 3, 5 })
+        {
+            const auto* c = knobControl (i);
+            static const char* const ids[6] = { "input", "bass", "middle", "treble", "output", "size" };
+            const juce::String want (c != nullptr ? kCapIds[c->slot] : i == 5 ? sizeParamId() : ids[i]);
+            if (want != knobIds[i]) makeKnob (i, getIndexOfChildComponent (knobs[i].get()));   // meme rang : jamais par-dessus la bibliotheque ou MixForm
+            knobs[i]->startNormValue = c != nullptr ? c->defNorm() : -1.0f;
+            const bool dim = i == 5 && c == nullptr && numSizes() < 2;
+            if (knobs[i]->dimmed != dim) { knobs[i]->dimmed = dim; knobs[i]->repaint(); }
+            askRepaint (knobLabelArea (i));
+        }
+        // ecran : jusqu'a deux colonnes de trois lignes, a gauche du filet
+        lcdColumns = 0;
+        int n = 0;
+        for (int c = capBoost; c < numCapSlots; ++c)
+        {
+            auto& l = *lcdCtl[c - capBoost];
+            const auto* cc = info[0].loaded ? info[0].meta.control (c) : nullptr;
+            if (cc != nullptr)
+            {
+                l.spec = *cc;
+                const float x = kLcdCtlX - 470.0f * (float) (n / 3), y = 283.0f + 68.0f * (float) (n % 3);
+                l.setBounds (toInt (R (x, y, x + (n / 3 == 0 ? 300.0f : 445.0f), y + 64.0f)));
+                lcdColumns = n / 3 + 1;
+                ++n;
+            }
+            l.setVisible (cc != nullptr);
+            l.repaint();
+        }
     }
     int sizeStep() const
     {
@@ -823,6 +926,13 @@ public:
         static const juce::Font& title = *new juce::Font (silkFont (44.5f, 0.02f)); static const juce::Font& scale = *new juce::Font (silkFont (36.0f));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         const int n = numSizes();
         const bool ladder = n > 2;
+        if (const auto* c = knobControl (5))         // capture parametrique : GAIN de l'ampli
+        {
+            silkText (g, c->label, kKnobXd[5], kTitleBase, title);
+            silkText (g, c->text (0.0f), scaleX (5, 0), kScaleBase, scale);
+            silkText (g, c->text (1.0f), scaleX (5, 1), kScaleBase, scale);
+            return;
+        }
         const float a = n >= 2 ? 1.0f : 0.40f;
         silkText (g, ladder ? "GAIN STEP" : "A2 SIZE", kKnobXd[5], kTitleBase, title, a);
         silkText (g, ladder ? "LOW" : "LITE", scaleX (5, 0), kScaleBase, scale, a);
@@ -991,7 +1101,7 @@ public:
     {
         const auto& inf = info[s];
         const auto& m = inf.meta;
-        const float wInfo = kDividerX - 60.0f - kInfoX;
+        const float wInfo = (lcdColumns == 0 ? kDividerX : kLcdCtlX - 470.0f * (float) (lcdColumns - 1)) - 60.0f - kInfoX;
         static const juce::Font& fTitle = *new juce::Font (emSemi (D (66.0f))); static const juce::Font& fL2 = *new juce::Font (emMedium (D (40.0f))); static const juce::Font& fL3 = *new juce::Font (emMedium (D (38.0f)));   // jamais detruite : pas de liberation de police au dechargement du plugin (blocage de REAPER a la fermeture)
         const bool showErr = inf.error.isNotEmpty() && juce::Time::getMillisecondCounter() < errUntil[s];
         if (showErr)
@@ -1036,7 +1146,7 @@ public:
             setTextCol (g, kSilk.withAlpha (0.45f));
             lcdLine (g, "EMPTY", kInfoX, 330.0f, wInfo, fTitle);
             g.setFont (fL2);
-            g.drawFittedText ("Click here or on the library button, use the arrows, or drop a .nam file (NAM A1 / A2)",
+            g.drawFittedText ("Click here or on the library button, use the arrows, or drop a .nam or .pnam file (NAM A1 / A2)",
                               R (kInfoX, 365.0f, kInfoX + wInfo, 480.0f).toNearestInt(), juce::Justification::topLeft, 2);
         }
         if (dropHover == s) { g.setColour (kSilk.withAlpha (0.8f)); g.drawRoundedRectangle (rLcd[s].reduced (D (14.0f)), D (12.0f), 1.5f); }
@@ -1198,7 +1308,7 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override
     {
-        for (auto& f : files) if (juce::File (f).hasFileExtension ("nam") || juce::File (f).isDirectory()) return true;
+        for (auto& f : files) if (juce::File (f).hasFileExtension ("nam;pnam") || juce::File (f).isDirectory()) return true;
         return false;
     }
     void fileDragMove (const juce::StringArray&, int x, int y) override
@@ -1215,8 +1325,8 @@ public:
         for (auto& f : files)
         {
             const juce::File file (f);
-            if (file.isDirectory()) { for (auto& c : file.findChildFiles (juce::File::findFiles, false, "*.nam")) nams.add (c); }
-            else if (file.hasFileExtension ("nam")) nams.add (file);
+            if (file.isDirectory()) { for (auto& c : file.findChildFiles (juce::File::findFiles, false, "*.nam;*.pnam")) nams.add (c); }
+            else if (file.hasFileExtension ("nam;pnam")) nams.add (file);
         }
         auto byName = [] (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; };
         std::sort (nams.begin(), nams.end(), byName);
@@ -1254,7 +1364,7 @@ private:
 
     void chooseFile (int s)
     {
-        chooser = std::make_unique<juce::FileChooser> (juce::String ("Load NAM capture ") + (s == 0 ? "A" : "B"), proc.startFolder (s), "*.nam");
+        chooser = std::make_unique<juce::FileChooser> (juce::String ("Load NAM capture ") + (s == 0 ? "A" : "B"), proc.startFolder (s), "*.nam;*.pnam");
         juce::Component::SafePointer<AmpireContent> sp (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [sp, s] (const juce::FileChooser& fc)
         {
@@ -1341,7 +1451,7 @@ private:
     juce::String statusText() const
     {
         const int lt = proc.learnTarget.load();
-        if (lt >= 0) return juce::String ("MIDI LEARN: move a control for ") + AmpireProcessor::learnDef (lt).name;
+        if (lt >= 0) return juce::String ("MIDI LEARN: move a control for ") + proc.learnName (lt);
         const auto now = juce::Time::getMillisecondCounter();
         if (learnMsg.isNotEmpty() && now < learnMsgUntil) return learnMsg;
         if (statusMsg.isNotEmpty() && now < statusUntil) return statusMsg;
@@ -1355,10 +1465,7 @@ private:
             const auto old = info[s].error;
             info[s] = proc.getSlotInfo (s);
             if (info[s].error.isNotEmpty() && info[s].error != old) errUntil[s] = juce::Time::getMillisecondCounter() + 5000;
-            const bool sizable = info[s].loaded && info[s].meta.slimmable;
-            knobs[5]->dimmed = ! sizable;
-            rebindSizeKnob();
-            knobs[5]->repaint();
+            rebindKnobs();
             askRepaint (sizeLabelArea());
         }
         drawnInfoVersion = proc.getInfoVersion();
@@ -1474,7 +1581,7 @@ private:
         const int learned = proc.lastLearned.exchange (-1);
         if (learned >= 0)
         {
-            learnMsg = juce::String (AmpireProcessor::learnDef (learned).name) + " = " + proc.learnAssignText (learned);
+            learnMsg = proc.learnName (learned) + " = " + proc.learnAssignText (learned);
             learnMsgUntil = now + 2000;
         }
         const int lt = proc.learnTarget.load();
@@ -1493,7 +1600,9 @@ private:
     Lever power;
     IconBtn gear;
     std::unique_ptr<Knob> knobs[6];
-    bool sizeIsGain = false;                 // potard 5 rattache a « gainstep » (captures en paliers) plutot qu'a « size »
+    juce::String knobIds[6];                 // parametre commande par chaque potard (depend de la capture chargee)
+    std::unique_ptr<LcdControl> lcdCtl[numCapSlots - capBoost];   // reglages parametriques dans l'ecran
+    int lcdColumns = 0;
     SlotUI slot[1];
     LibraryPanel library;
     MixFormPanel mixPanel { proc };
@@ -1882,9 +1991,14 @@ static void addMidiItems (juce::PopupMenu& midi, AmpireProcessor& p)
     midi.addSectionHeader ("MIDI Learn");
     for (int k = 0; k < AmpireProcessor::numLearn; ++k)
     {
-        const int i = k == AmpireProcessor::numLearn - 1 ? 6 : (k >= 6 ? k + 1 : k);       // Power en dernier
-        NineHandsMenu::addItem (midi, 1000 + i, juce::String ("Learn: ") + AmpireProcessor::learnDef (i).name + " (" + assign (i) + ")",
-                                i == 6 ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, p.learnTarget.load() == i);
+        const int pw = AmpireProcessor::lActive;
+        const int i = k == AmpireProcessor::numLearn - 1 ? pw : (k >= pw ? k + 1 : k);       // Power en dernier
+        // reglages d'une capture parametrique : seulement ceux de la capture chargee, ou deja assignes
+        const int cap = AmpireProcessor::capForLearn (i);
+        if (cap >= 0 && i != AmpireProcessor::lBass && i != AmpireProcessor::lMiddle && i != AmpireProcessor::lTreble
+            && ! p.capInUse (cap) && p.learnAssignText (i) == "none") continue;
+        NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + p.learnName (i) + " (" + assign (i) + ")",
+                                i == pw ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, p.learnTarget.load() == i);
     }
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", p.learnTarget.load() >= 0);
@@ -1907,7 +2021,7 @@ static bool handleLearnChoice (int r, AmpireProcessor* p)
 static juce::PopupMenu buildControlMenu (AmpireProcessor& p, int learnIdx)
 {
     juce::PopupMenu m;
-    const juce::String name = AmpireProcessor::learnDef (learnIdx).name;
+    const juce::String name = p.learnName (learnIdx);
     const auto a = p.learnAssignText (learnIdx);
     MenuStyle::header (m, MenuStyle::icoParams, name, "MIDI: " + (a == "none" ? juce::String ("not assigned") : a));
     m.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, p.learnTarget.load() == learnIdx);
@@ -1993,8 +2107,19 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
     engine.addSubMenu ("High cut", highM);
     engine.addSubMenu ("Low cut", lowM);
     engine.addSeparator();
-    engine.addItem (38, "Tone stack (Bass / Middle / Treble)", true, val ("tonestack") > 0.5f);
+    if (p->capInUse (capBass) && p->capInUse (capMiddle) && p->capInUse (capTreble))
+        engine.addItem (38, "Tone stack (replaced by the amp's own controls)", false, false);
+    else engine.addItem (38, "Tone stack (Bass / Middle / Treble)", true, val ("tonestack") > 0.5f);
     m.addSubMenu ("Settings", engine);
+    if (const auto si = p->getSlotInfo (0); si.loaded && si.meta.parametric && si.meta.breakpoints.size() == 1)
+    {
+        // capture parametrique : le potard A2 SIZE porte le GAIN de l'ampli, la taille se choisit ici
+        juce::PopupMenu a2M;
+        const bool full = val ("size") >= si.meta.breakpoints[0];
+        a2M.addItem (81, "Full (best quality)", true, full);
+        a2M.addItem (82, "Lite (less CPU)", true, ! full);
+        m.addSubMenu ("A2 size", a2M);
+    }
     m.addSeparator();
     addMidiItems (midi, *p);
     m.addSubMenu ("MIDI", midi);
@@ -2037,6 +2162,7 @@ static void showGearMenu (juce::Component& c)
         if (r == 70 || r == 71) { if (ed) ed->openColourPicker (sp.getComponent(), r == 70 ? 1 : 2); }
         else if (r == 76) { if (ed) ed->openColourPicker (sp.getComponent(), 3); }
         else if (r >= 77 && r <= 80) { const float v[4] = { 0.0f, 0.5f, 1.0f, 1.6f }; if (ed) ed->setLedGlow (v[r - 77]); }
+        else if (r == 81 || r == 82) set ("size", r == 81 ? 1.0f : 0.0f);
         else if (r == 800) p->initPreset();
         else if (r == 801) { if (ed) ed->askPresetName(); }
         else if (r == 802) p->savePreset (p->getPresetName());

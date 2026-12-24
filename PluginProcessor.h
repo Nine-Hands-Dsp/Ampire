@@ -70,7 +70,9 @@ public:
 
     // ---------------------------------------------------------------- captures (jamais depuis le thread audio)
     static constexpr int numSlots = 1;
-    void loadCapture (int slot, const juce::File& file);      // asynchrone (thread de chargement)
+    // asynchrone (thread de chargement). keepControls : garder les reglages en service d'une capture parametrique (projet,
+    // preset, retour d'ecoute) ; sinon ils partent aux valeurs de depart du fichier
+    void loadCapture (int slot, const juce::File& file, bool keepControls = false);
     bool loadCaptureNow (int slot, const juce::File& file);   // synchrone (outil hors ligne, restauration)
     void clearCapture (int slot);
     void stepCapture (int slot, int dir);                     // capture precedente / suivante du dossier
@@ -120,12 +122,19 @@ public:
     // ---------------------------------------------------------------- MIDI Learn (clic droit)
     enum LearnType { learnContinuous, learnToggle, learnTrigger };
     struct LearnDef { const char* id; const char* name; int type; };
+    // BASS / MIDDLE / TREBLE : le potard en service (tone stack, ou l'ampli capture d'une capture parametrique)
     enum { lInput, lBass, lMiddle, lTreble, lOutput, lSize, lGainStep,   // continus (MIDI enregistre par nom : l'ordre peut changer)
-           lActive,                                         // bascule
+           lCapGain, lCapPresence, lCapMaster, lCapCtl1, lCapCtl2, lCapCtl3,   // captures parametriques
+           lCapBoost, lActive,                              // bascules
            lPrev, lNext, lPrevPreset, lNextPreset,          // impulsions
            numLearn };
     static constexpr int numParamLearn = lActive + 1;
     static const LearnDef& learnDef (int i);
+    juce::String learnName (int i) const;                  // nom affiche : celui du reglage de la capture s'il y en a un
+    static int learnForCap (int capSlot);                  // commande MIDI d'un reglage de capture
+    static int capForLearn (int i);                        // CapSlot d'une commande, -1 = aucune
+    bool isApplyingDefaults() const { return applyingDefaults; }   // thread de messages : pas de message de reglage pendant ce temps
+    bool capInUse (int capSlot) const { return (capUsed.load() & (1 << capSlot)) != 0; }
     std::atomic<int> ccMap[numLearn];
     std::atomic<int> noteMap[numLearn];
     std::atomic<int> learnTarget { -1 };
@@ -144,6 +153,16 @@ public:
     double getHostRate() const { return hostRate; }
     int getReportedLatency() const { return wantedLatency.load(); }
 
+private:
+    // reglages de la capture parametrique chargee, pour les textes affiches par l'hote (« 7.5 », « ON »)
+    struct CapTexts
+    {
+        juce::CriticalSection lock;
+        CapControl controls[numCapSlots];
+        bool used[numCapSlots] {};
+    };
+    std::shared_ptr<CapTexts> capTexts = std::make_shared<CapTexts>();
+public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
@@ -164,6 +183,7 @@ private:
         SlotInfo info;
         juce::uint32 gen = 0;                              // generation : une construction perimee n'est pas publiee
         juce::uint32 loadGen = 0;                          // generation des chargements de fichier (seule une nouvelle capture l'annule)
+        bool keepControls = false;                         // chargement en cours : reglages parametriques conserves
         juce::String embeddedText;                         // copie gzip+base64 du .nam (projets / presets)
     };
 
@@ -188,7 +208,15 @@ private:
     void publishVoice (int slot, CaptureVoice* v, juce::uint32 gen);
     bool setSlotData (int slot, std::shared_ptr<CaptureData> data, bool embedded);
 
-    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout (std::shared_ptr<CapTexts>);
+    void installControls (const CaptureMeta& m);               // reglages de la capture chargee (textes, places occupees)
+    void applyCapDefaults();                                   // thread de messages : valeurs de depart de la capture
+    const float* controlsFor (const CaptureData& d, float* norms) const;   // reglages en service, nullptr = valeurs de depart
+    bool applyingDefaults = false;
+    std::atomic<int> capUsed { 0 };                            // places occupees (1 << CapSlot)
+    std::atomic<juce::uint32> capValidFor { 0 };               // capture (CaptureData::id) a laquelle les parametres s'appliquent
+    std::atomic<juce::uint32> capDefaultsFor { 0 };            // capture qui attend ses valeurs de depart
+    std::atomic<float>* pCap[numCapSlots] {};
     void timerCallback() override;
     void handleMidi (const juce::MidiBuffer&);
     void retire (CaptureVoice* v);                         // thread audio -> corbeille (detruite par le timer)

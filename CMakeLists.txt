@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "" FORCE)   # std::filesystem (NAM Core)
 endif()
 
-project(WigaAmpire VERSION 1.3.10)
+project(WigaAmpire VERSION 1.4.0)
 
 option(AMPIRE_TOOLS "Build the Linux render / test tools" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -78,7 +78,8 @@ list(APPEND NAM_SOURCES
   ${NAM_A2_ENGINE}/engines/simd/a2lite/nam_a2lite.c
   ${NAM_A2_ENGINE}/engines/simd/a2full/nam_a2full.c
   ${NAM_A2_ENGINE}/adapters/nam-core/a2_engine_dsp.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/NamA2Install.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/NamA2Install.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/ParametricA2.cpp)          # captures parametriques .pnam (reglage continu)
 # bibliotheque OBJET : tous les fichiers sont lies (les architectures s'enregistrent par objets statiques)
 # en-tetes et definitions NAM (sans les objets) : pour le code partage du plugin
 add_library(AmpireNamHeaders INTERFACE)

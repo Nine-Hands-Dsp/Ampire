@@ -1,6 +1,9 @@
 // Outil de verification Linux : captures PNG de l'interface + rendu audio hors ligne + mesures.
 //   AmpireTool render <out.png> <scale> [namA] [namB] [-] [instrument 0/1] [library 0/1]
 //   AmpireTool process <in.wav|sine> <out.wav> <rate> <block> <namA> [namB] [series 0/1] [os 0/1/2] [size 0/1]
+//   AmpireTool param <entree.wav> <sortie.wav> <pnam> <rate> <block> <os> <size 0..1> "<t> id=valeur;..." ... : capture
+//       parametrique, reglages changes pendant le rendu (secondes, valeurs 0..1 ; "0-2 capgain=0>1" = rampe)
+//   AmpireTool capstate <pnam> <nam> : projet, preset, valeurs de depart, changement de capture
 //   AmpireTool bench <nam> <rate> <block> <os> <size>
 #include "../MenuStyle.h"
 #include "../PluginProcessor.h"
@@ -147,6 +150,117 @@ int main (int argc, char** argv)
         std::printf ("reopen: loaded=%d loading=%d err=%s  %.0f ms\n", (int) si.loaded, (int) si.loading, si.error.toRawUTF8(),
                      juce::Time::getMillisecondCounterHiRes() - t0);
         return si.loaded && ! si.loading ? 0 : 4;
+    }
+
+    if (mode == "param")
+    {
+        const double rate = arg (5).getDoubleValue(); const int block = arg (6).getIntValue();
+        AmpireProcessor proc;
+        setP (proc, "oversample", arg (7).getFloatValue()); setP (proc, "size", arg (8).getFloatValue());
+        setP (proc, "outmode", 0.0f);
+        proc.setPlayConfigDetails (2, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        if (! proc.loadCaptureNow (0, juce::File (arg (4)))) { std::printf ("load: %s\n", proc.getSlotInfo (0).error.toRawUTF8()); return 2; }
+        struct Ev { double t0, t1; juce::String id; float a, b; };
+        std::vector<Ev> evs;
+        for (int i = 9; i < argc; ++i)
+        {
+            const auto e = arg (i); const auto when = e.upToFirstOccurrenceOf (" ", false, false);
+            const double t0 = when.getDoubleValue(), t1 = when.contains ("-") ? when.fromFirstOccurrenceOf ("-", false, false).getDoubleValue() : t0;
+            for (auto kv : juce::StringArray::fromTokens (e.fromFirstOccurrenceOf (" ", false, false), ";", {}))
+            {
+                const auto v = kv.fromFirstOccurrenceOf ("=", false, false);
+                const float a = v.getFloatValue(), b = v.contains (">") ? v.fromFirstOccurrenceOf (">", false, false).getFloatValue() : a;
+                evs.push_back ({ t0, t1, kv.upToFirstOccurrenceOf ("=", false, false).trim(), a, b });
+            }
+        }
+        for (auto& e : evs) if (e.t0 == 0.0) setP (proc, e.id.toRawUTF8(), e.a);
+        proc.prepareToPlay (rate + 1.0, block); proc.prepareToPlay (rate, block);     // voix construite avec les reglages de t = 0
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (arg (2))));
+        juce::AudioBuffer<float> input (1, (int) r->lengthInSamples); r->read (&input, 0, input.getNumSamples(), 0, true, false);
+        const int n = input.getNumSamples();
+        juce::AudioBuffer<float> out (2, n), io (2, block); juce::MidiBuffer mb;
+        double worst = 0.0, total = 0.0;
+        for (int pos = 0; pos < n; pos += block)
+        {
+            const double t = pos / rate;
+            for (auto& e : evs)
+                if (t >= e.t0 && (t <= e.t1 + block / rate)) setP (proc, e.id.toRawUTF8(), e.t1 > e.t0 ? e.a + (e.b - e.a) * (float) juce::jlimit (0.0, 1.0, (t - e.t0) / (e.t1 - e.t0)) : e.a);
+            const int len = juce::jmin (block, n - pos);
+            io.setSize (2, len, false, false, true);
+            io.copyFrom (0, 0, input, 0, pos, len); io.copyFrom (1, 0, input, 0, pos, len);
+            const auto t0 = juce::Time::getHighResolutionTicks();
+            proc.processBlock (io, mb);
+            const double s = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+            total += s; worst = juce::jmax (worst, s);
+            out.copyFrom (0, pos, io, 0, 0, len); out.copyFrom (1, pos, io, 1, 0, len);
+        }
+        std::printf ("%s | CPU %.2f %%  bloc le plus long %.0f us\n", proc.getSlotInfo (0).meta.formatLine().toRawUTF8(), 100.0 * total / (n / rate), worst * 1.0e6);
+        juce::File f (arg (3)); f.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), rate, 1, 32, {}, 0));
+        w->writeFromAudioSampleBuffer (out, 0, n);
+        return 0;
+    }
+
+    if (mode == "capstate")
+    {
+        auto run = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        int bad = 0;
+        auto check = [&bad] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "ok " : "NON", what); if (! ok) ++bad; };
+        auto get = [] (AmpireProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+        auto near = [] (float a, float b) { return std::abs (a - b) < 1.0e-4f; };
+        juce::MemoryBlock state;
+        const juce::File pn (arg (2)), nam (arg (3));
+        {
+            AmpireProcessor a; a.prepareToPlay (48000.0, 256);
+            a.loadCapture (0, pn); a.waitForLoads (20000); run (100);
+            const auto m = a.getSlotInfo (0).meta;
+            for (auto& c : m.controls)
+            {
+                auto* p = a.apvts.getParameter (kCapIds[c.slot]);
+                std::printf ("     %-12s -> %-12s %s  (%s .. %s)  hote : %s\n", c.name.toRawUTF8(), kCapIds[c.slot], c.text (get (a, kCapIds[c.slot])).toRawUTF8(),
+                             c.text (0.0f).toRawUTF8(), c.text (1.0f).toRawUTF8(), p->getText (p->getValue(), 32).toRawUTF8());
+                check (near (get (a, kCapIds[c.slot]), c.defNorm()), "valeur de depart");
+                check (near (p->getValueForText (p->getText (p->getValue(), 32)), c.defNorm()), "texte -> valeur");
+            }
+            setP (a, "capgain", 0.2f); setP (a, "capboost", 0.0f);
+            check (a.savePreset ("cap test"), "preset enregistre"); check (! a.isPresetDirty(), "preset propre");
+            a.getStateInformation (state);
+            // CC sur BASS : suit le potard en service
+            a.ccMap[AmpireProcessor::lBass] = 20;
+            juce::AudioBuffer<float> b (2, 256); b.clear(); juce::MidiBuffer mb; mb.addEvent (juce::MidiMessage::controllerEvent (1, 20, 127), 0);
+            a.processBlock (b, mb); run (60);
+            check (get (a, "capbass") > 0.99f && near (get (a, "bass"), 5.0f), "CC de BASS -> Bass de l'ampli capture");
+            a.loadCapture (0, nam); a.waitForLoads (20000); run (100);
+            check (near (get (a, "capgain"), 0.2f), "capture ordinaire : reglages gardes de cote");
+            mb.clear(); mb.addEvent (juce::MidiMessage::controllerEvent (1, 20, 0), 0); b.clear(); a.processBlock (b, mb); run (60);
+            check (get (a, "bass") < 0.1f && get (a, "capbass") > 0.99f, "CC de BASS -> tone stack");
+            check (a.loadPreset ("cap test"), "preset relu"); run (100);
+            check (near (get (a, "capgain"), 0.2f) && near (get (a, "capboost"), 0.0f) && ! a.isPresetDirty(), "preset : reglages retrouves, propre");
+            a.loadCapture (0, pn); a.waitForLoads (20000); run (100);
+            check (near (get (a, "capgain"), m.control (capGain)->defNorm()), "capture rechargee : valeurs de depart");
+            a.loadCapture (0, juce::File ("/tmp/absent.pnam")); a.waitForLoads (20000); run (100);
+            check (a.getSlotInfo (0).error.isNotEmpty() && a.getSlotInfo (0).loaded, "fichier absent : message, ancienne capture gardee");
+            a.deletePreset ("cap test");
+        }
+        {
+            AmpireProcessor b; b.setStateInformation (state.getData(), (int) state.getSize()); b.prepareToPlay (44100.0, 512);
+            b.waitForLoads (20000); run (200);
+            check (b.getSlotInfo (0).loaded && near (get (b, "capgain"), 0.2f) && near (get (b, "capboost"), 0.0f), "projet rouvert : reglages retrouves");
+        }
+        {
+            // fichier introuvable : copie du projet
+            const auto moved = pn.getSiblingFile (pn.getFileName() + ".x");
+            pn.moveFileTo (moved);
+            AmpireProcessor b; b.setStateInformation (state.getData(), (int) state.getSize()); b.prepareToPlay (48000.0, 256);
+            b.waitForLoads (20000); run (200);
+            const auto si = b.getSlotInfo (0);
+            check (si.loaded && si.fromEmbedded && si.meta.parametric && near (get (b, "capgain"), 0.2f), "fichier deplace : copie du projet, reglages retrouves");
+            moved.moveFileTo (pn);
+        }
+        return bad;
     }
 
     if (mode == "process" || mode == "bench")

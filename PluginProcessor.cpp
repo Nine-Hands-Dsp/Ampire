@@ -76,6 +76,13 @@ const AmpireProcessor::LearnDef& AmpireProcessor::learnDef (int i)
         { "output", "Output",           learnContinuous },
         { "size",   "A2 size",          learnContinuous },
         { "gainstep", "Gain step",      learnContinuous },
+        { "capgain",     "Capture gain",      learnContinuous },
+        { "cappresence", "Capture presence",  learnContinuous },
+        { "capmaster",   "Capture master",    learnContinuous },
+        { "capctl1",     "Capture control 1", learnContinuous },
+        { "capctl2",     "Capture control 2", learnContinuous },
+        { "capctl3",     "Capture control 3", learnContinuous },
+        { "capboost",    "Capture boost",     learnToggle },
         { "active", "Power",            learnToggle },
         { "prev",   "Previous capture", learnTrigger },
         { "next",   "Next capture",     learnTrigger },
@@ -83,6 +90,29 @@ const AmpireProcessor::LearnDef& AmpireProcessor::learnDef (int i)
         { "nextP",  "Preset next",      learnTrigger },
     };
     return defs[juce::jlimit (0, numLearn - 1, i)];
+}
+
+int AmpireProcessor::learnForCap (int c)
+{
+    static const int l[numCapSlots] = { lCapGain, lBass, lMiddle, lTreble, lCapBoost, lCapPresence, lCapMaster, lCapCtl1, lCapCtl2, lCapCtl3 };
+    return l[juce::jlimit (0, numCapSlots - 1, c)];
+}
+
+int AmpireProcessor::capForLearn (int i)
+{
+    for (int c = 0; c < numCapSlots; ++c) if (learnForCap (c) == i) return c;
+    return -1;
+}
+
+juce::String AmpireProcessor::learnName (int i) const
+{
+    const int c = capForLearn (i);
+    if (c >= 0 && capInUse (c))
+    {
+        const juce::ScopedLock sl (capTexts->lock);
+        return capTexts->controls[c].name;
+    }
+    return learnDef (i).name;
 }
 
 void AmpireProcessor::resetMidiMap()
@@ -112,7 +142,7 @@ juce::String AmpireProcessor::learnAssignText (int i) const
 }
 
 // ============================================================================ parametres
-juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayout (std::shared_ptr<CapTexts> capTexts)
 {
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
@@ -146,6 +176,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayou
         AudioParameterFloatAttributes().withLabel ("Hz").withStringFromValueFunction ([] (float v, int) { return v <= 20.5f ? String ("Off") : String ((int) std::lround (v)); })));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "highcut", 1 }, "High cut", highR, 20000.0f,
         AudioParameterFloatAttributes().withLabel ("Hz").withStringFromValueFunction ([] (float v, int) { return v >= 19900.0f ? String ("Off") : String ((int) std::lround (v)); })));
+    // captures parametriques (.pnam) : les reglages de l'ampli capture, 0..1 ; l'hote affiche la valeur du fichier
+    for (int c = 0; c < numCapSlots; ++c)
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { kCapIds[c], 1 }, kCapNames[c], NormalisableRange<float> (0.0f, 1.0f), c == capBoost ? 0.0f : 0.5f,
+            AudioParameterFloatAttributes().withStringFromValueFunction ([capTexts, c] (float v, int)
+            {
+                const ScopedLock sl (capTexts->lock);
+                return capTexts->used[c] ? capTexts->controls[c].text (v) : String ("-");
+            }).withValueFromStringFunction ([capTexts, c] (const String& t)
+            {
+                const ScopedLock sl (capTexts->lock);
+                if (! capTexts->used[c]) return 0.5f;
+                const auto& k = capTexts->controls[c];
+                if (! k.isSwitch) return k.toNorm (t.getDoubleValue());
+                for (int i = 0; i < k.options.size(); ++i) if (k.options[i].equalsIgnoreCase (t.trim())) return k.toNorm (i);
+                return k.defNorm();
+            })));
     mixform::addParameters (p);                  // MixForm (panneau du bouton MixForm)
     return { p.begin(), p.end() };
 }
@@ -154,7 +200,7 @@ AmpireProcessor::AmpireProcessor()
     : AudioProcessor (BusesProperties()
           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "STATE", createLayout())
+      apvts (*this, nullptr, "STATE", createLayout (capTexts))
 {
     for (auto& t : trash) t.store (nullptr);
     for (int s = 0; s < numSlots; ++s) { slotLatency[s].store (0); slotDelay[s].store (0); }
@@ -164,6 +210,7 @@ AmpireProcessor::AmpireProcessor()
     pOutput = P ("output"); pSize = P ("size"); pGainStep = P ("gainstep"); pTone = P ("tonestack");
     pNorm = P ("outmode"); pCalIn = P ("calin"); pCalLevel = P ("callevel"); pOversample = P ("oversample");
     pLowCut = P ("lowcut"); pHighCut = P ("highcut"); pInputSel = P ("inputsel");
+    for (int c = 0; c < numCapSlots; ++c) pCap[c] = P (kCapIds[c]);
     mixForm.attach (apvts);
     for (int i = 0; i < numParamLearn; ++i)
     {
@@ -277,7 +324,8 @@ void AmpireProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             if (data != nullptr)
             {
                 juce::String err;
-                v = CaptureBuilder::build (*data, hostRate, maxBlock, osFactorParam(), sizeFor (data->meta), err);
+                float norms[numCapSlots];
+                v = CaptureBuilder::build (*data, hostRate, maxBlock, osFactorParam(), sizeFor (data->meta), controlsFor (*data, norms), err);
             }
             const juce::ScopedLock cl (getCallbackLock());
             auto& L = live[s];
@@ -442,7 +490,19 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const float tOut = dbToGain (pOutput->load (std::memory_order_relaxed));
     const float tAct = pActive->load (std::memory_order_relaxed) > 0.5f ? 1.0f : 0.0f;
     const float tTone = pTone->load (std::memory_order_relaxed) > 0.5f ? 1.0f : 0.0f;
-    const float tEq[3] = { pBass->load (std::memory_order_relaxed), pMiddle->load (std::memory_order_relaxed), pTreble->load (std::memory_order_relaxed) };
+    float tEq[3] = { pBass->load (std::memory_order_relaxed), pMiddle->load (std::memory_order_relaxed), pTreble->load (std::memory_order_relaxed) };
+    // capture parametrique : ses reglages suivent les potards (poids recalcules ici : automation exacte) ; ses propres
+    // Bass / Middle / Treble remplacent ceux du tone stack, qui reste neutre (5) pour ces bandes
+    if (L.cur != nullptr)
+    {
+        if (L.cur->dataId == capValidFor.load (std::memory_order_acquire))
+        {
+            float norms[numCapSlots];
+            for (int c = 0; c < numCapSlots; ++c) norms[c] = pCap[c]->load (std::memory_order_relaxed);
+            L.cur->setControls (norms);
+        }
+        for (int k = 0; k < 3; ++k) if (L.cur->ownBands & (1 << k)) tEq[k] = 5.0f;
+    }
 
     // latence declaree : celle du reechantillonneur (0 quand l'hote tourne a la frequence de la capture)
     int reported = L.cur != nullptr ? L.cur->hostLatency() : (L.old != nullptr ? L.old->hostLatency() : 0);
@@ -525,8 +585,8 @@ void AmpireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             for (int k = 0; k < 3; ++k)
             {
                 for (int i = i0; i < i1; ++i) smEq[k].next (tEq[k]);
-                const float e = smEq[k].b;
-                if (std::abs (e - eqState[k]) > 0.002f)
+                const float e = std::abs (smEq[k].b - tEq[k]) < 0.002f ? tEq[k] : smEq[k].b;   // arrive : valeur exacte (5 = neutre)
+                if (std::abs (e - eqState[k]) > 0.002f || (e == tEq[k] && e != eqState[k]))
                 {
                     eqState[k] = e;
                     auto& q = k == 0 ? eqLow : k == 1 ? eqMid : eqHigh;
@@ -683,7 +743,7 @@ void AmpireProcessor::timerCallback()
 {
     for (int i = 0; i < numParamLearn; ++i)
         if (pendingSet[i].exchange (false, std::memory_order_acq_rel))
-            if (auto* p = apvts.getParameter (learnDef (i).id))
+            if (auto* p = apvts.getParameter (capForLearn (i) >= 0 && capInUse (capForLearn (i)) ? kCapIds[capForLearn (i)] : learnDef (i).id))
                 p->setValueNotifyingHost (pendingValue[i].load (std::memory_order_relaxed));
 
     const int trig = pendingTrigger.exchange (0);
@@ -693,6 +753,7 @@ void AmpireProcessor::timerCallback()
     if (trig & 8) stepPreset (+1);
 
     emptyTrash();
+    applyCapDefaults();
 
     // taille A2 (sous-modele) / surechantillonnage changes : nouvelle voix en fondu enchaine
     const int os = osFactorParam();
@@ -709,7 +770,7 @@ void AmpireProcessor::updateLatency()
 }
 
 // ============================================================================ captures
-void AmpireProcessor::loadCapture (int s, const juce::File& file)
+void AmpireProcessor::loadCapture (int s, const juce::File& file, bool keepControls)
 {
     if (s < 0 || s >= numSlots) return;
     juce::uint32 gen;
@@ -719,6 +780,8 @@ void AmpireProcessor::loadCapture (int s, const juce::File& file)
         gen = ++slots[s].loadGen;
         slots[s].info.loading = true;
         slots[s].info.error.clear();
+        slots[s].keepControls = keepControls;
+        capValidFor = 0;                               // la capture en service garde son son jusqu'a l'echange
     }
     infoVersion++;
     lastFolder = file.getParentDirectory();
@@ -732,8 +795,9 @@ bool AmpireProcessor::loadCaptureNow (int s, const juce::File& file)
 {
     if (s < 0 || s >= numSlots) return false;
     juce::uint32 gen;
-    { const juce::ScopedLock sl (engineLock); ++slots[s].gen; gen = ++slots[s].loadGen; }
+    { const juce::ScopedLock sl (engineLock); ++slots[s].gen; gen = ++slots[s].loadGen; slots[s].keepControls = false; }
     doLoad (s, file, gen);
+    if (juce::MessageManager::existsAndIsCurrentThread()) applyCapDefaults();
     return getSlotInfo (s).loaded;
 }
 
@@ -748,6 +812,7 @@ void AmpireProcessor::doLoad (int s, const juce::File& file, juce::uint32 gen)
             if (gen != slots[s].loadGen) return;
             slots[s].info.loading = false;
             slots[s].info.error = err;
+            if (slots[s].data != nullptr && capDefaultsFor.load() == 0) capValidFor = slots[s].data->id;   // l'ancienne capture reprend ses reglages
         }
         infoVersion++;
         return;
@@ -767,6 +832,10 @@ void AmpireProcessor::doLoad (int s, const juce::File& file, juce::uint32 gen)
         slots[s].info.fromEmbedded = file.getParentDirectory() == CaptureLibrary::settingsDir().getChildFile ("Embedded");
         slots[s].info.osFactor = data->meta.phaseSafe ? osFactorParam() : 1;
         slotMetaRt[s].set (data->meta);
+        installControls (data->meta);
+        const bool defaults = data->meta.parametric && ! slots[s].keepControls;
+        capDefaultsFor = defaults ? data->id : 0;
+        capValidFor = defaults ? 0 : data->id;
     }
     if (file.getParentDirectory() != CaptureLibrary::settingsDir().getChildFile ("Audition"))   // ecoute TONE3000 : pas dans les recentes
         library.addRecent (file.getFullPathName());
@@ -774,6 +843,47 @@ void AmpireProcessor::doLoad (int s, const juce::File& file, juce::uint32 gen)
     juce::uint32 bgen;
     { const juce::ScopedLock sl (engineLock); bgen = ++slots[s].gen; }
     doBuild (s, bgen);
+}
+
+// ---- captures parametriques : reglages en service
+void AmpireProcessor::installControls (const CaptureMeta& m)
+{
+    const juce::ScopedLock sl (capTexts->lock);
+    int mask = 0;
+    for (auto& u : capTexts->used) u = false;
+    for (const auto& c : m.controls)
+        if (c.slot >= 0) { capTexts->controls[c.slot] = c; capTexts->used[c.slot] = true; mask |= 1 << c.slot; }
+    capUsed = mask;
+}
+
+void AmpireProcessor::applyCapDefaults()
+{
+    const auto id = capDefaultsFor.load();
+    if (id == 0) return;
+    CaptureMeta m;
+    {
+        const juce::ScopedLock sl (engineLock);
+        if (slots[0].data == nullptr || slots[0].data->id != id) return;
+        m = slots[0].data->meta;
+    }
+    const juce::ScopedValueSetter<bool> quiet (applyingDefaults, true);
+    for (const auto& c : m.controls)
+        if (c.slot >= 0)
+            if (auto* p = apvts.getParameter (kCapIds[c.slot]))
+                if (std::abs (p->getValue() - c.defNorm()) > 1.0e-6f) p->setValueNotifyingHost (c.defNorm());
+    const juce::ScopedLock sl (engineLock);
+    if (capDefaultsFor.load() == id && slots[0].data != nullptr && slots[0].data->id == id)
+    {
+        capDefaultsFor = 0;
+        if (! slots[0].info.loading) capValidFor = id;
+    }
+}
+
+const float* AmpireProcessor::controlsFor (const CaptureData& d, float* norms) const
+{
+    if (d.model == nullptr || capDefaultsFor.load() == d.id) return nullptr;
+    for (int c = 0; c < numCapSlots; ++c) norms[c] = pCap[c]->load();
+    return norms;
 }
 
 void AmpireProcessor::requestBuild (int s)
@@ -798,7 +908,8 @@ void AmpireProcessor::doBuild (int s, juce::uint32 gen)
         rate = hostRate; block = maxBlock;
     }
     juce::String err;
-    auto v = CaptureBuilder::build (*data, rate, block, osFactorParam(), sizeFor (data->meta), err);
+    float norms[numCapSlots];
+    auto v = CaptureBuilder::build (*data, rate, block, osFactorParam(), sizeFor (data->meta), controlsFor (*data, norms), err);
     if (v == nullptr)
     {
         { const juce::ScopedLock sl (engineLock); slots[s].info.error = err; }
@@ -832,6 +943,9 @@ void AmpireProcessor::clearCapture (int s)
         slots[s].embeddedText.clear();
         slots[s].info = SlotInfo();
         slotMetaRt[s].set (CaptureMeta());
+        installControls (CaptureMeta());
+        capDefaultsFor = 0;
+        capValidFor = 0;
         delete live[s].incoming.exchange (nullptr);
         live[s].clearReq.store (true);
     }
@@ -846,7 +960,7 @@ void AmpireProcessor::stepCapture (int s, int dir)
     const juce::File folder = startFolder (s);
     if (! folder.isDirectory()) return;
     juce::Array<juce::File> files;
-    for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.nam")) files.add (f);
+    for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.nam;*.pnam")) files.add (f);
     if (files.isEmpty()) return;
     std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; });
     int idx = files.indexOf (current);
@@ -945,7 +1059,11 @@ std::unique_ptr<juce::XmlElement> AmpireProcessor::buildStateXml (bool embed) co
 void AmpireProcessor::applyStateXml (const juce::XmlElement& xml)
 {
     if (auto* st = xml.getChildByName (apvts.state.getType()))
+    {
+        capValidFor = 0;                               // la capture en service ne prend pas les reglages de la suivante
+        capDefaultsFor = 0;
         apvts.replaceState (juce::ValueTree::fromXml (*st));
+    }
     lastOs = osFactorParam();
     lastSizeIdx = sizeIndex();
 
@@ -964,10 +1082,11 @@ void AmpireProcessor::applyStateXml (const juce::XmlElement& xml)
                                                   e->getStringAttribute ("size", "-1").getLargeIntValue(), library.getRoot());
             if (found.existsAsFile()) use = found;
         }
-        if (! use.existsAsFile()) use = unpackToCache (e->getStringAttribute ("data"), e->getStringAttribute ("name"), ".nam");   // fichier deplace : copie du projet
+        if (! use.existsAsFile()) use = unpackToCache (e->getStringAttribute ("data"), e->getStringAttribute ("name"),
+                                                           e->getStringAttribute ("path").endsWithIgnoreCase (".pnam") ? ".pnam" : ".nam");   // fichier deplace : copie du projet
         if (use.existsAsFile())
         {
-            loadCapture (s, use);
+            loadCapture (s, use, true);
             if (use != f) { const juce::ScopedLock sl (engineLock); slots[s].embeddedText = e->getStringAttribute ("data"); }
         }
         else
@@ -1025,7 +1144,13 @@ juce::String AmpireProcessor::snapshotString() const
     juce::String s;
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+        {
+            const auto id = rp->getParameterID();
+            int cap = -1;
+            for (int c = 0; c < numCapSlots; ++c) if (id == kCapIds[c]) cap = c;
+            if (cap >= 0 && ! capInUse (cap)) continue;             // reglage absent de la capture chargee
             s << rp->getParameterID() << '=' << juce::String (rp->getValue(), 4) << ';';
+        }
     const juce::ScopedLock sl (engineLock);
     for (auto& slot : slots) s << '|' << slot.info.meta.fileName;
     return s;
