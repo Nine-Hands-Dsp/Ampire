@@ -1,5 +1,12 @@
 # Ampire - historique des modifications
 
+## 1.3.9 (24 déc. 2026)
+- Nouveau paramètre « Gain step », séparé de « A2 size ». Sur les captures paramétriques en paliers (conteneur de 3 modèles et plus, ex. Janus), le potard GAIN STEP règle ce paramètre, qui démarre au palier du milieu (neutre) au lieu du palier le plus haut. A2 SIZE garde son propre réglage (FULL par défaut) pour les captures A2 à 2 tailles.
+- Le potard se rattache au bon paramètre à chaque changement de capture : automation et MIDI Learn séparés (« Gain step » / « A2 size »). Les projets enregistrés avec une capture en paliers repartent au palier du milieu.
+
+## À faire plus tard
+- Captures paramétriques à réglage continu (gain ou autre réglage passé en entrée du modèle) : le moteur ne les gère pas encore ; seuls les paliers (3 modèles et plus) fonctionnent. Demandera du développement en plus dans le moteur NAM.
+
 ## 1.3.8 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

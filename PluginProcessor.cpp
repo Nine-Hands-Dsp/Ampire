@@ -75,6 +75,7 @@ const AmpireProcessor::LearnDef& AmpireProcessor::learnDef (int i)
         { "treble", "Treble",           learnContinuous },
         { "output", "Output",           learnContinuous },
         { "size",   "A2 size",          learnContinuous },
+        { "gainstep", "Gain step",      learnContinuous },
         { "active", "Power",            learnToggle },
         { "prev",   "Previous capture", learnTrigger },
         { "next",   "Next capture",     learnTrigger },
@@ -127,6 +128,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpireProcessor::createLayou
     p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "output", 1 }, "Output", NormalisableRange<float> (-40.0f, 40.0f), 0.0f, dbAttr));
     p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "size", 1 }, "A2 size", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v * 100.0f)) + " %"; })));
+    // captures parametriques en paliers (conteneur de 3 modeles et plus, ex. Janus) : palier du milieu par defaut (neutre),
+    // separe de A2 SIZE qui, lui, demarre a FULL
+    p.push_back (std::make_unique<AudioParameterFloat>  (ParameterID { "gainstep", 1 }, "Gain step", NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v * 100.0f)) + " %"; })));
     p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "tonestack", 1 }, "Tone stack on", true));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "outmode", 1 }, "Output mode", StringArray { "Raw", "Normalized", "Calibrated" }, 1));
     p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "calin", 1 }, "Calibrate input", false));
@@ -156,7 +161,7 @@ AmpireProcessor::AmpireProcessor()
 
     auto P = [this] (const char* id) { return apvts.getRawParameterValue (id); };
     pActive = P ("active"); pInput = P ("input"); pBass = P ("bass"); pMiddle = P ("middle"); pTreble = P ("treble");
-    pOutput = P ("output"); pSize = P ("size"); pTone = P ("tonestack");
+    pOutput = P ("output"); pSize = P ("size"); pGainStep = P ("gainstep"); pTone = P ("tonestack");
     pNorm = P ("outmode"); pCalIn = P ("calin"); pCalLevel = P ("callevel"); pOversample = P ("oversample");
     pLowCut = P ("lowcut"); pHighCut = P ("highcut"); pInputSel = P ("inputsel");
     mixForm.attach (apvts);
@@ -205,17 +210,20 @@ int AmpireProcessor::osFactorParam() const
     return i == 2 ? 4 : i == 1 ? 2 : 1;
 }
 
-double AmpireProcessor::slotSize (int) const
+double AmpireProcessor::sizeFor (const CaptureMeta& m) const
 {
-    return juce::jlimit (0.0f, 1.0f, pSize->load());       // NAM : 0 = plus petit sous-modele, 1 = complet (Full)
+    // NAM : 0 = plus petit sous-modele, 1 = le dernier. 2 modeles : A2 SIZE (LITE / FULL) ; 3 et plus : GAIN STEP
+    const bool ladder = m.slimmable && m.breakpoints.size() >= 2;
+    return juce::jlimit (0.0f, 1.0f, (ladder ? pGainStep : pSize)->load());
 }
 
 int AmpireProcessor::sizeIndex() const
 {
     // meme regle que NAM Core (ContainerModel::_get_index_for_slimmable_size)
-    std::vector<double> bp;
-    { const juce::ScopedLock sl (engineLock); bp = slots[0].info.meta.breakpoints; }
-    const double v = slotSize (0);
+    CaptureMeta m;
+    { const juce::ScopedLock sl (engineLock); m = slots[0].info.meta; }
+    const auto& bp = m.breakpoints;
+    const double v = sizeFor (m);
     for (size_t i = 0; i < bp.size(); ++i) if (v < bp[i]) return (int) i;
     return (int) bp.size();
 }
@@ -269,7 +277,7 @@ void AmpireProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             if (data != nullptr)
             {
                 juce::String err;
-                v = CaptureBuilder::build (*data, hostRate, maxBlock, osFactorParam(), slotSize (s), err);
+                v = CaptureBuilder::build (*data, hostRate, maxBlock, osFactorParam(), sizeFor (data->meta), err);
             }
             const juce::ScopedLock cl (getCallbackLock());
             auto& L = live[s];
@@ -790,7 +798,7 @@ void AmpireProcessor::doBuild (int s, juce::uint32 gen)
         rate = hostRate; block = maxBlock;
     }
     juce::String err;
-    auto v = CaptureBuilder::build (*data, rate, block, osFactorParam(), slotSize (s), err);
+    auto v = CaptureBuilder::build (*data, rate, block, osFactorParam(), sizeFor (data->meta), err);
     if (v == nullptr)
     {
         { const juce::ScopedLock sl (engineLock); slots[s].info.error = err; }
