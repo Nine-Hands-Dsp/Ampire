@@ -7,6 +7,7 @@ import base64, io, re, sys, os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 SRC, OUT = sys.argv[1], sys.argv[2]
+SCREEN = '--ecran' in sys.argv            # reflet aussi sur l'ecran principal
 op = lambda n: Image.open(os.path.join(SRC, n))
 fond = op('assets/fond_sans_textes_potards_3600x1440.png').convert('RGB')
 paint = op('mockups/textures/peinture_noire_3600x1440.png').convert('RGB')
@@ -28,28 +29,22 @@ for x0, x1 in ((272, 403), (3197, 3328)):
         row = F[y, x0 - 1 if x0 < 1800 else x1 + 1]
         F[y, x0:x1] = np.median(F[y, [x0, x0 + 1, x1 - 2, x1 - 1]], axis=0)
 
-# --- reflet de la vitre de l'ecran : source douce en haut a gauche (45 degres), rugosite 0,20 : la lumiere part du coin,
-#     s'etale en biais et s'eteint vers la droite ; bords d'autant plus flous qu'on s'eloigne du coin
-X0, Y0, W, H = 552, 192, 2496, 426
-yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-s = xx + yy * 0.62                                     # position le long de la diagonale (bandes inclinees comme la vitre des vu-metres)
-def edge(c, soft): return 1.0 / (1.0 + np.exp((s - c) / soft))
-rough = 0.20
-band = 0.62 * edge(560, 560 * rough * 0.34) + 0.20 * (edge(900, 900 * rough * 0.30) - edge(700, 700 * rough * 0.30)) + 0.18 * edge(1500, 1500 * rough)
-d = np.hypot(xx, yy * 1.5)
-fall = 0.40 + 0.60 * np.exp(-d / 420.0)
-a = np.clip(band * fall, 0, 1) * 0.23
-rng = np.random.default_rng(7); a = a[..., None]
-light = np.array([222, 230, 240], np.float32)
-scr = F[Y0:Y0 + H, X0:X0 + W]
-F[Y0:Y0 + H, X0:X0 + W] = scr + (light - scr) * a + rng.uniform(-0.5, 0.5, scr.shape)      # grain : pas de paliers visibles
-
-# --- vitre des vu-metres (fichier de la maquette)
-v = op('masques/reflet_vitre_vu_159x450.png').convert('RGBA').resize((159, 450), Image.LANCZOS)
-va = np.asarray(v).astype(np.float32)
-for x in (258, 3183):
-    p = F[180:630, x:x + 159]; al = va[..., 3:4] / 255
-    F[180:630, x:x + 159] = p * (1 - al) + va[..., :3] * al
+# --- plastique transparent pose sur les fenetres, biseau compris (la facade n'en a pas) : le reflet part du coin en haut a
+#     gauche, sans zone sombre avant lui, et s'eteint en biais (meme angle partout) ; une fine bande le suit.
+def plastic(x0, y0, x1, y1, rad, wide, gap, thin, soft, gain, second=0.42):
+    k = 4; m = Image.new('L', ((x1 - x0) * k, (y1 - y0) * k), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, m.width - 1, m.height - 1), rad * k, fill=255)
+    m = np.asarray(m.resize((x1 - x0, y1 - y0), Image.LANCZOS)).astype(np.float32) / 255
+    yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0].astype(np.float32) + 0.5
+    s = yy + 1.42 * xx                                                        # distance en biais depuis le coin
+    edge = lambda c, q: 1.0 / (1.0 + np.exp(np.clip((s - c) / q, -40, 40)))
+    a = edge(wide, soft) * np.clip(1.0 - 0.30 * s / wide, 0, 1) + second * (edge(wide + gap + thin, soft) - edge(wide + gap, soft)) + 0.05
+    a = (np.clip(a, 0, 1) * gain * m)[..., None]
+    p = F[y0:y1, x0:x1]
+    noise = np.random.default_rng(7).uniform(-0.5, 0.5, p.shape[:2] + (1,)) * (m[..., None] > 0)     # grain gris : pas de paliers
+    F[y0:y1, x0:x1] = p + (np.array([222, 230, 240], np.float32) - p) * a + noise
+for x in (258, 3183): plastic(x, 180, x + 159, 630, 14, 232, 22, 40, 5.0, 0.0775)
+if SCREEN: plastic(540, 180, 3060, 630, 14, 1050, 0, 0, 1050 * 0.20, 0.0775, 0.0)      # une seule nappe, sans palier ; rugosite 0,20
 Image.fromarray(np.clip(F + 0.5, 0, 255).astype(np.uint8)).save(os.path.join(OUT, 'bg.png'))
 
 # --- bouton sans texte (dans la maquette) : ombre + capuchon

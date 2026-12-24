@@ -74,7 +74,7 @@ namespace
         f.setFeatureSetting ({ juce::FontFeatureTag ("calt"), juce::FontFeatureSetting::featureDisabled });
         return f;
     }
-    juce::String dotSep() { return juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")); }
+    juce::String dotSep() { return juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa2 ")); }          // point present dans Orbitron
 
     // ---- geometrie : points logiques = unites de la maquette (3600 de large) x 750 / 3600
     constexpr float kDs = (float) kW / 3600.0f;
@@ -93,15 +93,20 @@ namespace
     // ecran : infos de la capture a gauche, etat a droite du filet, puis le menu (bibliotheque, precedent, suivant)
     const juce::Rectangle<float> rLcd[1] = { R (552, 192, 3048, 618) };
     const juce::Rectangle<float> rRow[1] = { R (536, 176, 3064, 634) };
-    constexpr float kInfoX = 632.0f, kDividerX = 2130.0f, kStatusCx = 2513.0f, kStatusW = 700.0f, kLcdRowCy = 547.0f, kStatusLineCy = 382.0f;
+    constexpr float kInfoX = 632.0f, kDividerX = 2130.0f, kStatusCx = 2513.0f, kStatusW = 730.0f, kStatusLineCy = 405.0f;      // milieu de l'ecran
+    constexpr float kLcdMidY = 405.0f;
     const juce::Rectangle<float> rStatus = R (2140, 196, 2890, 508), rStatusText = R (2163, 200, 2863, 560);
     const juce::Rectangle<float> rMenu = R (2901, 213, 3027, 597), rLib = R (2929, 241, 2999, 311), rPrev = R (2929, 407, 2999, 477), rNext = R (2929, 499, 2999, 569);
     // vu-metres : segments, reflet de chaque LED sur le bord de la fenetre ; ecretage = haut de la barre en rouge vif
     const juce::Rectangle<float> rMeterWinIn = R (254, 176, 421, 634), rMeterWinOut = R (3179, 176, 3346, 634);
     const juce::Rectangle<float> rMeterIn = R (300, 255, 330, 586.5f), rMeterOut = R (3270, 255, 3300, 586.5f);
-    const juce::Rectangle<float> rBevelIn = R (258, 184, 270, 626), rBevelOut = R (3330, 184, 3342, 626);
-    // visibilite du reflet de chaque LED (bas -> haut), relevee sur l'ancienne maquette
-    const float kMeterVis[48] = { 0.048f, 0.182f, 0.064f, 0.046f, 0.110f, 0.308f, 0.352f, 0.217f, 0.127f, 0.472f, 0.533f, 0.224f, 0.216f, 0.337f, 0.395f, 0.327f, 0.225f, 0.242f, 0.396f, 0.695f, 0.114f, 0.136f, 0.689f, 0.371f, 0.691f, 0.403f, 0.297f, 0.709f, 0.244f, 0.484f, 0.375f, 0.110f, 0.115f, 0.436f, 0.202f, 0.243f, 0.145f, 0.278f, 0.205f, 0.053f, 0.012f, 0.033f, 0.012f, 0.011f, 0.009f, 0.003f, 0.008f, 0.002f };
+    // biseau exterieur de chaque fenetre : x du bord cote facade, puis cote verre (IN : a gauche, OUT : a droite)
+    struct Bevel { float outer, inner; };
+    const Bevel kBevelIn { 258.0f, 270.0f }, kBevelOut { 3342.0f, 3330.0f };
+    constexpr float kBevelMidY = 405.0f, kBevelSpread = 1.0243f;       // ouverture du trapeze : 20 degres aux extremites de la barre
+    constexpr float kGlowRough = 0.5f;                                          // rugosite du biseau
+    // eclat de chaque LED dans le reflet (bas -> haut) : irregulier d'une LED a l'autre, sans tendance du haut en bas
+    const float kGlowVis[48] = { 0.48f, 0.90f, 0.49f, 0.33f, 0.58f, 0.89f, 0.89f, 0.68f, 0.46f, 0.89f, 0.91f, 0.60f, 0.58f, 0.73f, 0.78f, 0.71f, 0.58f, 0.60f, 0.76f, 0.94f, 0.30f, 0.35f, 0.90f, 0.67f, 0.88f, 0.69f, 0.59f, 0.91f, 0.56f, 0.82f, 0.77f, 0.38f, 0.43f, 0.93f, 0.71f, 0.82f, 0.70f, 1.00f, 0.98f, 0.61f, 0.39f, 0.67f, 0.45f, 0.55f, 0.62f, 0.50f, 0.82f, 0.53f };
     // echelle gravee (dBFS -> position 0..1 sur la hauteur de la barre)
     inline float meterPos (float db)
     {
@@ -450,7 +455,7 @@ public:
     // largeur la plus grande possible (la ligne ne bouge pas quand la valeur change)
     float widthFor (float ps, float cap) const
     {
-        auto w = [&] (const juce::String& t) { return facade::layout (ps, t, facade::interSemi, D (cap), 6, 0.0f).width; };
+        auto w = [&] (const juce::String& t) { return facade::layout (ps, t, facade::orbitronBold, D (cap), 6, 0.0f).width; };
         if (spec.isSwitch && spec.onIndex >= 0) return D (46.0f) + w (spec.label);
         float m = juce::jmax (w (value (0.0f)), w (value (1.0f)), w (spec.label + "  " + "8.8"));
         for (int i = 1; spec.isSwitch && i < spec.options.size(); ++i) m = juce::jmax (m, w (spec.label + "  " + spec.options[i].toUpperCase()));
@@ -468,14 +473,14 @@ public:
         {
             const bool on = norm() > 0.5f;
             const float d = std::round (juce::jmax (5.0f, D (28.0f) * ps)) / ps;
-            const auto l = facade::layout (ps, "X", facade::interSemi, D (cap), 6, cy, org);
+            const auto l = facade::layout (ps, "X", facade::orbitronBold, D (cap), 6, cy, org);
             const float y = std::round ((l.base - 0.5f * l.cap - 0.5f * d + org.y) * ps) / ps - org.y;
             g.setColour (on ? juce::Colour (0xff4fc3f7) : kSilk.withAlpha (0.28f));
             g.fillEllipse (0.0f, y, d, d);
             g.setColour (kSilk.withAlpha ((on ? 1.0f : 0.5f) * hover));
-            facade::draw (g, spec.label, facade::interSemi, D (cap), 6, D (46.0f), cy, juce::Justification::left, 0.0f, org);
+            facade::draw (g, spec.label, facade::orbitronBold, D (cap), 6, D (46.0f), cy, juce::Justification::left, 0.0f, org, true);
         }
-        else { g.setColour (kSilk.withAlpha (hover)); facade::draw (g, value (norm()), facade::interSemi, D (cap), 6, 0.0f, cy, juce::Justification::left, 0.0f, org); }
+        else { g.setColour (kSilk.withAlpha (hover)); facade::draw (g, value (norm()), facade::orbitronBold, D (cap), 6, 0.0f, cy, juce::Justification::left, 0.0f, org, true); }
         if (LearnBlink::shown (proc, learnIdx)) LearnBlink::draw (g, getLocalBounds().toFloat(), 3.0f);
     }
     void mouseDown (const juce::MouseEvent& e) override
@@ -641,8 +646,10 @@ public:
             g.fillRect (juce::Rectangle<float> (snap (D (334.0f)), snap (y - 0.5f * th), snap (D (6.0f)), th));
             g.fillRect (juce::Rectangle<float> (snap (D (3260.0f)), snap (y - 0.5f * th), snap (D (6.0f)), th));
             g.setColour (grey);
-            facade::draw (g, lab, facade::interMedium, D (18.0f), 5, D (345.0f), y, juce::Justification::left);
-            facade::draw (g, lab, facade::interMedium, D (18.0f), 5, D (3255.0f), y, juce::Justification::right);
+            // toujours deux pixels au moins entre le trait et le chiffre
+            const float labIn = juce::jmax (D (345.0f), snap (D (334.0f)) + snap (D (6.0f)) + 2.0f / ps), labOut = juce::jmin (D (3255.0f), snap (D (3260.0f)) - 2.0f / ps);
+            facade::drawTag (g, lab, D (18.0f) * ps < 5.5f ? facade::orbitronBold : facade::orbitronRegular, D (18.0f), 5, labIn, y, false, D (402.0f) - labIn, snap (y - 0.5f * th), th);
+            facade::drawTag (g, lab, D (18.0f) * ps < 5.5f ? facade::orbitronBold : facade::orbitronRegular, D (18.0f), 5, labOut, y, true, labOut - D (3198.0f), snap (y - 0.5f * th), th);
         }
         // ecran : filet et cadre du menu
         g.setColour (juce::Colour (0xff3c3e40));
@@ -731,6 +738,7 @@ public:
         placeLcdControls (pixels);
     }
     // reglages sans potard : une ligne en bas de l'ecran, a gauche du filet (4 au plus), les suivants a droite
+    bool rightRow = false;                                  // des reglages a droite du filet (plus de quatre)
     void placeLcdControls (float ps)
     {
         std::vector<LcdControl*> v;
@@ -741,28 +749,32 @@ public:
             if (cc != nullptr) { l.spec = *cc; v.push_back (&l); }
             l.setVisible (cc != nullptr);
         }
-        auto row = [ps] (std::vector<LcdControl*> r, float x0, float w)
+        const float rowCy = infoRows (ps).row;
+        auto row = [ps, rowCy] (std::vector<LcdControl*> r, float x0, float w)
         {
             if (r.empty()) return;
             float cap = LcdControl::kCap, total = 0.0f;
-            const float gap = D (64.0f);
+            float gap = D (64.0f);
             for (;; cap -= 1.0f)
             {
                 total = gap * (float) (r.size() - 1);
                 for (auto* l : r) total += l->widthFor (ps, cap);
                 if (total <= D (w) || cap <= 22.0f) break;
             }
+            if (total > D (w) && r.size() > 1)                       // toujours trop large : on resserre
+                gap = juce::jmax (D (30.0f), gap - (total - D (w)) / (float) (r.size() - 1));
             float x = D (x0);
             for (auto* l : r)
             {
                 const float lw = l->widthFor (ps, cap);
                 l->cap = cap;
-                l->setBounds (juce::Rectangle<int> (juce::roundToInt (x), juce::roundToInt (D (kLcdRowCy - 36.0f)), (int) std::ceil (lw * 1.03f) + 6, juce::roundToInt (D (72.0f))));
+                l->setBounds (juce::Rectangle<int> (juce::roundToInt (x), juce::roundToInt (D (rowCy - 36.0f)), (int) std::ceil (lw * 1.03f) + 6, juce::roundToInt (D (72.0f))));
                 l->repaint();
                 x += lw + gap;
             }
         };
         const size_t left = juce::jmin ((size_t) 4, v.size());
+        rightRow = v.size() > left;
         row ({ v.begin(), v.begin() + (long) left }, kInfoX, kDividerX - 40.0f - kInfoX);
         row ({ v.begin() + (long) left, v.end() }, 2170.0f, 690.0f);
     }
@@ -784,19 +796,44 @@ public:
     void refreshStack() { stackBtn.setLit (stackAvailable && stackOn); }
 private:
 public:
+    // lignes de la case de gauche (milieu des capitales) : le bloc entier est centre en hauteur dans l'ecran, qu'il ait trois
+    // ou quatre lignes (reglages d'une capture parametrique), et que le nom tienne sur une ligne ou sur deux
+    struct InfoRows { float title, l2, l3, row; bool two; };
+    InfoRows infoRows (float ps) const
+    {
+        const auto& m = info[0].meta;
+        const float wInfo = D (kDividerX - 50.0f - kInfoX);
+        const auto name = m.title.isNotEmpty() ? m.title : m.fileName;
+        bool row = false;
+        if (info[0].loaded) for (int c = capBoost; c < numCapSlots; ++c) row = row || m.control (c) != nullptr;
+        InfoRows y { 30.0f, 128.0f, 203.0f, 293.0f, false };
+        if (info[0].loaded && facade::layout (ps, name, facade::orbitronBold, D (46.0f), 8, 0.0f).width > wInfo) y = { 52.0f, 166.0f, 241.0f, 326.0f, true };
+        const float top = kLcdMidY - 0.5f * (row ? y.row + 17.0f : y.l3 + 16.5f);
+        y.title += top; y.l2 += top; y.l3 += top; y.row += top;
+        return y;
+    }
     void drawSlot (juce::Graphics& g, int s)
     {
         const auto& inf = info[s];
         const auto& m = inf.meta;
+        const float ps = facade::pixelScale (g);
         const float x = D (kInfoX), wInfo = D (kDividerX - 50.0f - kInfoX);
         const bool showErr = inf.error.isNotEmpty() && juce::Time::getMillisecondCounter() < errUntil[s];
-        auto title = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::interSemi, D (62.0f), 8, x, D (284.0f), juce::Justification::left, wInfo); };
-        auto line2 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::interMedium, D (35.0f), 6, x, D (382.0f), juce::Justification::left, wInfo); };
-        auto line3 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::interMedium, D (33.0f), 6, x, D (457.0f), juce::Justification::left, wInfo); };
+        const auto rows = infoRows (ps);
+        auto title = [&] (const juce::String& t, float alpha)
+        {
+            g.setColour (kSilk.withAlpha (alpha));
+            // nom trop long pour une ligne : deux lignes, plutot que des lettres minuscules
+            if (! rows.two)
+                facade::draw (g, t, facade::orbitronBold, D (60.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, {}, true);
+            else facade::drawLines (g, t, facade::orbitronBold, D (42.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, 2, D (62.0f));
+        };
+        auto line2 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (35.0f)), D (35.0f), 6, x, D (rows.l2), juce::Justification::left, wInfo, {}, true); };
+        auto line3 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (35.0f)), D (33.0f), 6, x, D (rows.l3), juce::Justification::left, wInfo, {}, true); };
         if (showErr)
         {
-            g.setColour (col::err); g.setFont (facade::font (facade::interSemi, D (50.0f)));
-            g.drawFittedText (inf.error, R (kInfoX, 230.0f, kDividerX - 50.0f, 580.0f).toNearestInt(), juce::Justification::centredLeft, 4, 0.8f);
+            g.setColour (col::err);
+            facade::drawLines (g, inf.error, facade::orbitronBold, D (38.0f), 7, x, D (kLcdMidY), juce::Justification::left, wInfo, 4);
         }
         else if (inf.loaded)
         {
@@ -832,7 +869,80 @@ public:
         if (dropHover == s) { g.setColour (kSilk.withAlpha (0.8f)); g.drawRoundedRectangle (rLcd[s].reduced (D (14.0f)), D (12.0f), 1.5f); }
     }
 
-    void drawMeter (juce::Graphics& g, juce::Rectangle<float> r, juce::Rectangle<float> bevel, float level, float peak, float peakAlpha, bool clip)
+    // teinte du reflet : l'ambre vire a l'orange dans le biseau sombre (sinon il parait olive) ; les autres couleurs ne changent pas
+    static juce::Colour glowTint (juce::Colour c)
+    {
+        const float cr = c.getFloatRed(), cg = c.getFloatGreen(), cb = c.getFloatBlue();
+        if (cr <= 0.0f || cg > cr || cb > cg) return c;
+        const float t = cg / cr, limit = t < 0.8f ? 0.5f : 0.5f + 2.5f * (t - 0.8f);
+        return juce::Colour::fromFloatRGBA (cr, juce::jmin (cg, cr * limit), cb, 1.0f);
+    }
+
+    // reflet de la barre dans le biseau de la fenetre, calcule pixel par pixel. Le biseau est en perspective : il s'ouvre du
+    // verre vers la facade, donc le reflet est un trapeze (chaque LED s'ecarte du milieu en allant vers l'exterieur).
+    // Meme intensite moyenne du haut en bas de la barre ; rugosite 0,5 : lignes fondues, de plus en plus vers l'exterieur.
+    template <typename ColourOf>
+    void drawBevelGlow (juce::Graphics& g, float ps, Bevel bevel, float bottomPx, float pitch, float gapPx, int numLeds, int lit, int pk, float peakAlpha, ColourOf&& colour)
+    {
+        if (lit <= 0 && pk < 0) return;
+        const float xo = D (bevel.outer) * ps, xi = D (bevel.inner) * ps, mid = D (kBevelMidY) * ps;
+        const float xl = juce::jmin (xo, xi), xr = juce::jmax (xo, xi);
+        const int x0 = (int) std::floor (xl), x1 = (int) std::ceil (xr);
+        const int highest = juce::jmax (lit - 1, pk);
+        const float topPx = bottomPx - (float) (highest + 1) * pitch;
+        const int y0 = (int) std::floor (mid + (topPx - mid) * kBevelSpread - 4.0f * pitch), y1 = (int) std::ceil (mid + (bottomPx - mid) * kBevelSpread + 3.0f * pitch);
+        if (x1 <= x0 || y1 <= y0) return;
+        juce::Image img (juce::Image::ARGB, x1 - x0, y1 - y0, true);
+        {
+            juce::Image::BitmapData d (img, juce::Image::BitmapData::writeOnly);
+            static const auto* smooth = []                                       // integrale de la gaussienne, de -4 a 4 (jamais detruite)
+            {
+                auto* t = new std::array<float, 514>();
+                for (int i = 0; i < 514; ++i) (*t)[(size_t) i] = 0.5f * (1.0f + (float) std::erf (((double) i / 64.0 - 4.0) * 0.70710678));
+                return t;
+            }();
+            auto step = [] (float v)
+            {
+                const float p = juce::jlimit (0.0f, 511.99f, (v + 4.0f) * 64.0f);
+                const int i = (int) p;
+                return (*smooth)[(size_t) i] + (p - (float) i) * ((*smooth)[(size_t) i + 1] - (*smooth)[(size_t) i]);
+            };
+            struct Rgb { float r, g, b; };
+            std::vector<Rgb> tint ((size_t) numLeds);
+            for (int i = 0; i < numLeds; ++i) { const auto c = glowTint (colour (i)); tint[(size_t) i] = { c.getFloatRed(), c.getFloatGreen(), c.getFloatBlue() }; }
+            for (int x = x0; x < x1; ++x)
+            {
+                const float cover = juce::jmin (xr, (float) (x + 1)) - juce::jmax (xl, (float) x);          // bord du biseau : part du pixel
+                const float u = juce::jlimit (0.0f, 1.0f, ((float) x + 0.5f - xi) / (xo - xi));             // 0 cote verre, 1 cote facade
+                const float open = 1.0f + (kBevelSpread - 1.0f) * u, sigma = juce::jmax (0.6f, pitch * kGlowRough * (0.56f + 0.66f * u));
+                const float side = cover * std::exp (-0.5f * (u - 0.20f) * (u - 0.20f) / (0.62f * 0.62f));   // s'eteint doucement vers la facade
+                for (int y = y0; y < y1; ++y)
+                {
+                    const float yy = mid + ((float) y + 0.5f - mid) / open;                                  // meme point, ramene sur la barre
+                    float cr = 0.0f, cg = 0.0f, cb = 0.0f, sum = 0.0f;
+                    auto add = [&] (int i, float a) { const auto& c = tint[(size_t) i]; cr += a * c.r; cg += a * c.g; cb += a * c.b; sum += a; };
+                    const int near = (int) std::floor ((bottomPx - yy) / pitch);
+                    for (int i = juce::jmax (0, near - 4); i <= juce::jmin (lit - 1, near + 4); ++i)
+                    {
+                        const float b = bottomPx - (float) i * pitch, t = b - pitch + gapPx;
+                        add (i, 0.504f * kGlowVis[juce::jlimit (0, 47, i * 48 / numLeds)] * (step ((yy - t) / sigma) - step ((yy - b) / sigma)));
+                    }
+                    if (pk >= 0)
+                    {
+                        const float e = (yy - (bottomPx - ((float) pk + 0.5f) * pitch + 0.5f * gapPx)) / (1.35f * pitch);
+                        if (std::abs (e) < 3.5f) add (pk, 0.324f * peakAlpha * std::exp (-0.5f * e * e));
+                    }
+                    if (sum <= 0.002f) continue;
+                    const float a = juce::jmin (1.0f, sum) * side, k = 255.0f * a / sum;
+                    auto* px = reinterpret_cast<juce::PixelARGB*> (d.getPixelPointer (x - x0, y - y0));
+                    px->setARGB ((juce::uint8) juce::roundToInt (255.0f * a), (juce::uint8) juce::roundToInt (k * cr), (juce::uint8) juce::roundToInt (k * cg), (juce::uint8) juce::roundToInt (k * cb));
+                }
+            }
+        }
+        g.drawImageTransformed (img, juce::AffineTransform::scale (1.0f / ps).translated ((float) x0 / ps, (float) y0 / ps));
+    }
+
+    void drawMeter (juce::Graphics& g, juce::Rectangle<float> r, Bevel bevel, float level, float peak, float peakAlpha, bool clip)
     {
         // Segments cales sur les pixels : pas entier d'au moins 3 pixels (2 allumes, 1 noir), donc jamais flous ;
         // environ 51 segments, comme la maquette, des que la fenetre est assez grande.
@@ -843,39 +953,12 @@ public:
         const float h = (float) pitch / ps, ledH = (float) (pitch - gapPx) / ps;
         auto led = [&] (int i) { return juce::Rectangle<float> (x0, (bottom - (float) ((i + 1) * pitch) + (float) gapPx) / ps, w, ledH); };
         auto colour = [&] (int i) { const float t = juce::jlimit (0.0f, 1.0f, ((float) i / (float) N - 0.84f) / 0.10f); return meterMain.interpolatedWith (meterSat, t); };
-        const int lit = juce::jlimit (0, N, juce::roundToInt (meterPos (juce::Decibels::gainToDecibels (level, -100.0f)) * (float) N));
-        const int pk = juce::jlimit (-1, N - 1, juce::roundToInt (meterPos (juce::Decibels::gainToDecibels (peak, -100.0f)) * (float) N) - 1);
+        const int lit = juce::jlimit (0, N, juce::roundToInt (meterPos (juce::Decibels::gainToDecibels (level, -100.0f)) * (float) hPx / (float) pitch));
+        const int pk = juce::jlimit (-1, N - 1, juce::roundToInt (meterPos (juce::Decibels::gainToDecibels (peak, -100.0f)) * (float) hPx / (float) pitch) - 1);
         const bool showPk = pk >= lit && peakAlpha > 0.01f && peak > 0.0f;
         const int top = juce::jmax (2, N / 17);                              // ecretage : haut de la barre
 
-        // reflet de chaque LED allumee sur le bord de la fenetre (visibilite irreguliere), reflet de la crete plus fort
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (bevel.getSmallestIntegerContainer());
-            const float cx = bevel.getCentreX();
-            auto glint = [&] (int i, float a, float rx, float ry)
-            {
-                const float cy = led (i).getCentreY();
-                const auto c = colour (i);
-                juce::ColourGradient gr (c.withAlpha (a), cx, cy, c.withAlpha (0.0f), cx + rx, cy, true);
-                gr.addColour (0.5, c.withAlpha (a * 0.55f));
-                g.setFillType (juce::FillType (gr).transformed (juce::AffineTransform::scale (1.0f, ry / rx, cx, cy)));
-                g.fillEllipse (cx - rx, cy - ry, 2.0f * rx, 2.0f * ry);
-            };
-            const float rx = D (7.5f), ry = juce::jmax (0.62f * h, D (4.6f));
-            for (int i = 0; i < lit; ++i)
-            {
-                float acc = 0.0f, sum = 0.0f;
-                for (int j = juce::jmax (0, i - 3); j <= juce::jmin (N - 1, i + 3); ++j)
-                {
-                    const float k = std::exp (-0.5f * (float) ((j - i) * (j - i)));
-                    sum += k; if (j < lit) acc += k * kMeterVis[juce::jmin (47, j * 48 / N)];
-                }
-                const float a = juce::jmin (1.0f, 6.3f * acc / sum) * 0.40f;
-                if (a > 0.01f) glint (i, a, rx, ry);
-            }
-            if (showPk) glint (pk, 0.52f * peakAlpha, D (9.0f), juce::jmax (D (11.0f), ry));
-        }
+        drawBevelGlow (g, ps, bevel, bottom, (float) pitch, (float) gapPx, N, lit, showPk ? pk : -1, peakAlpha, colour);
         // LEDs eteintes
         for (int i = 0; i < N; ++i)
             if (! (i < lit || (showPk && i == pk) || (clip && i >= N - top))) { g.setColour (colour (i).withMultipliedBrightness (0.17f)); g.fillRect (led (i)); }
@@ -892,19 +975,20 @@ public:
 
     void drawStrip (juce::Graphics& g)
     {
-        drawMeter (g, rMeterIn, rBevelIn, shownIn, peakIn, peakAlphaIn, clipIn);
-        drawMeter (g, rMeterOut, rBevelOut, shownOut, peakOut, peakAlphaOut, clipOut);
+        drawMeter (g, rMeterIn, kBevelIn, shownIn, peakIn, peakAlphaIn, clipIn);
+        drawMeter (g, rMeterOut, kBevelOut, shownOut, peakOut, peakAlphaOut, clipOut);
 
         if (! g.clipRegionIntersects (toInt (rStatus))) return;
         // etat : message (reglage en cours, preset, MIDI Learn), sinon CPU / latence
         const auto st = statusText();
+        const float midY = rightRow ? kStatusLineCy - 40.0f : kStatusLineCy;          // des reglages dessous : on remonte
         if (st.isNotEmpty())
         {
             g.setColour (kSilk);
             const float ps = facade::pixelScale (g);
-            if (facade::layout (ps, st, facade::interSemi, D (44.0f), 7, 0.0f).width <= D (kStatusW))
-                facade::draw (g, st, facade::interSemi, D (44.0f), 7, D (kStatusCx), D (kStatusLineCy), juce::Justification::horizontallyCentred);
-            else { g.setFont (facade::font (facade::interSemi, D (48.0f))); g.drawFittedText (st, rStatus.withSizeKeepingCentre (D (kStatusW), rStatus.getHeight()).toNearestInt(), juce::Justification::centred, 3, 0.8f); }
+            if (facade::layout (ps, st, facade::orbitronBold, D (42.0f), 7, 0.0f).width <= D (kStatusW))
+                facade::draw (g, st, facade::orbitronBold, D (42.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, 0.0f, {}, true);
+            else facade::drawLines (g, st, facade::orbitronBold, D (38.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, D (660.0f), 4);
         }
         else
         {
@@ -912,10 +996,15 @@ public:
             const int lat = proc.getReportedLatency();
             const double ms = 1000.0 * lat / juce::jmax (1.0, proc.getHostRate());
             juce::String k = juce::String (proc.getHostRate() / 1000.0, 1); if (k.endsWith (".0")) k = k.dropLastCharacters (2);
-            facade::draw (g, "CPU " + juce::String (shownCpu, 1) + " %" + dotSep() + k + " kHz" + (osShown > 1 ? dotSep() + "AA " + juce::String (osShown) + "x" : juce::String()),
-                          facade::interMedium, D (33.0f), 6, D (kStatusCx), D (kStatusLineCy - 40.0f), juce::Justification::horizontallyCentred, D (kStatusW));
-            facade::draw (g, "LATENCY " + (lat == 0 ? juce::String ("0 (none added)") : juce::String (lat) + " smp  " + juce::String (ms, 2) + " ms"),
-                          facade::interMedium, D (33.0f), 6, D (kStatusCx), D (kStatusLineCy + 40.0f), juce::Justification::horizontallyCentred, D (kStatusW));
+            const auto rate = dotSep() + k + " kHz" + (osShown > 1 ? dotSep() + "AA " + juce::String (osShown) + "x" : juce::String());
+            const auto delay = "LATENCY " + (lat == 0 ? juce::String ("0 (none added)") : juce::String (lat) + " smp " + juce::String (ms, 2) + " ms");
+            const float ps = facade::pixelScale (g);
+            // une seule taille pour les deux lignes, calculee sur la charge la plus large : elle ne bouge pas quand le CPU change
+            const auto face = facade::lineFace (ps, D (35.0f));
+            const float cap = juce::jmin (facade::fitCap (ps, "CPU 88.8 %" + rate, face, D (33.0f), 6, D (kStatusW)),
+                                          facade::fitCap (ps, delay, face, D (33.0f), 6, D (kStatusW)));
+            facade::draw (g, "CPU " + juce::String (shownCpu, 1) + " %" + rate, face, cap, 6, D (kStatusCx), D (midY - 40.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
+            facade::draw (g, delay, face, cap, 6, D (kStatusCx), D (midY + 40.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
         }
     }
 
@@ -924,7 +1013,7 @@ public:
     {
         const auto& bg = Art::get().bg;
         const float ps = facade::pixelScale (g);
-        const auto img = facade::sized (bg, juce::jmax (64, juce::roundToInt ((float) kW * ps)), juce::jmax (32, juce::roundToInt ((float) kH * ps)));
+        const auto img = facade::sized (bg, juce::jmax (64, juce::roundToInt ((float) kW * ps)), juce::jmax (32, juce::roundToInt ((float) kH * ps)), true);
         g.drawImage (img, juce::Rectangle<float> (0, 0, (float) kW, (float) kH));
         drawFixed (g);
     }
@@ -1125,7 +1214,7 @@ private:
                 juce::Image img (juce::Image::RGB, tw, th, true);
                 {
                     juce::Graphics g (img);
-                    g.drawImageAt (facade::shrink (Art::get().bg, tw, th), 0, 0);
+                    g.drawImageAt (facade::shrink (Art::get().bg, tw, th, true), 0, 0);
                     g.addTransform (juce::AffineTransform::scale ((float) tw / (float) kW, (float) th / (float) kH));
                     drawFixed (g);
                 }
@@ -1394,7 +1483,7 @@ void AmpireEditor::openColourPicker (juce::Component* near, int which)
 {
     const float s = (float) getWidth() / (float) kWin;
     const juce::Colour start = which == 1 ? content->meterMain : which == 2 ? content->meterSat : which == 3 ? content->ledColour : juce::Colour (proc.accentColour.load());
-    const char* title = which == 1 ? "Meter LED colour" : which == 2 ? "Saturation LED colour (top 3)" : which == 3 ? "LED colour (POWER / STACK)" : "Screen text colour";
+    const char* title = which == 1 ? "Meter LED colour" : which == 2 ? "Meter LED colour (top)" : which == 3 ? "Lit button colour" : "Screen text colour";
     auto picker = std::make_unique<WigaColourPicker> (title, start, juce::jlimit (0.85f, 1.6f, s), JucePlugin_Name);
     juce::Component::SafePointer<AmpireEditor> sp (this);
     auto apply = [sp, which] (juce::Colour c)
@@ -1409,8 +1498,7 @@ void AmpireEditor::openColourPicker (juce::Component* near, int which)
     picker->onChange = apply;
     picker->onCommit = [which] (juce::Colour c)
     {
-        if (which == 1) AmpireSettings::setColourAttr (JucePlugin_Name, "meterColour", c.getARGB());
-        else if (which == 2) AmpireSettings::setColourAttr (JucePlugin_Name, "saturationColour", c.getARGB());
+        if (which == 1 || which == 2) AmpireSettings::setMeterColour (JucePlugin_Name, which == 2, c.getARGB());
         else if (which == 3) AmpireSettings::setColourAttr (JucePlugin_Name, "litButtonColour", c.getARGB());
         else AmpireSettings::setAccent (JucePlugin_Name, c.getARGB());
     };
@@ -1419,8 +1507,7 @@ void AmpireEditor::openColourPicker (juce::Component* near, int which)
     picker->onDefault = [apply, which, def]
     {
         apply (juce::Colour (def));
-        if (which == 1) AmpireSettings::setColourAttr (JucePlugin_Name, "meterColour", def);
-        else if (which == 2) AmpireSettings::setColourAttr (JucePlugin_Name, "saturationColour", def);
+        if (which == 1 || which == 2) AmpireSettings::setMeterColour (JucePlugin_Name, which == 2, def);
         else if (which == 3) AmpireSettings::setColourAttr (JucePlugin_Name, "litButtonColour", def);
     };
     // en mode stack, la vue d'Impulse (fenetre enfant native, toujours au-dessus) occupe le bas de la fenetre :

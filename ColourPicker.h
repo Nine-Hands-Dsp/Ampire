@@ -62,8 +62,25 @@ namespace AmpireSettings
         x->setAttribute (name, v);
         save (plugin, *x);
     }
-    inline juce::uint32 meterColour (const juce::String& plugin)      { return colourAttr (plugin, "meterColour", kDefaultMeter); }
-    inline juce::uint32 saturationColour (const juce::String& plugin) { return colourAttr (plugin, "saturationColour", kDefaultSaturation); }
+    // Avant la facade 1.5, les couleurs d'origine (orange, rouge) pouvaient etre ecrites telles quelles dans le fichier de
+    // reglages : une valeur egale a l'ancienne couleur d'origine et jamais rechoisie depuis suit la nouvelle (ambre).
+    inline juce::uint32 meterAttr (const juce::String& plugin, const char* name, juce::uint32 oldDefault, juce::uint32 def)
+    {
+        const auto c = colourAttr (plugin, name, def);
+        return c == oldDefault && ! load (plugin)->hasAttribute ("meterChosen") ? def : c;
+    }
+    inline juce::uint32 meterColour (const juce::String& plugin)      { return meterAttr (plugin, "meterColour", 0xffff8014, kDefaultMeter); }
+    inline juce::uint32 saturationColour (const juce::String& plugin) { return meterAttr (plugin, "saturationColour", 0xffff2e0d, kDefaultSaturation); }
+    inline void setMeterColour (const juce::String& plugin, bool top, juce::uint32 c)
+    {
+        // le premier choix fige aussi l'autre couleur telle qu'elle est affichee
+        const auto other = top ? meterColour (plugin) : saturationColour (plugin);
+        auto x = load (plugin);
+        x->setAttribute (top ? "saturationColour" : "meterColour", juce::String::toHexString ((juce::int64) c));
+        x->setAttribute (top ? "meterColour" : "saturationColour", juce::String::toHexString ((juce::int64) other));
+        x->setAttribute ("meterChosen", 1);
+        save (plugin, *x);
+    }
     // dossier des IR par defaut (vide = dernier dossier utilise), commun a toutes les fenetres
     inline juce::File irFolder (const juce::String& plugin)
     {

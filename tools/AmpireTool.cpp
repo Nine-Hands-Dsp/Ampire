@@ -49,6 +49,9 @@ int main (int argc, char** argv)
         if (arg (8) == "1") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->openLibrary (0);
         if (arg (8) == "m") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewMixForm();
         if (arg (8) == "t" || arg (8) == "s") if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewLibrary (1, arg (8) == "t");
+        if (const auto le = juce::SystemStats::getEnvironmentVariable ("AMPIRE_LEARN", {}); le.isNotEmpty()) proc.learnTarget = le.getIntValue();   // message MIDI Learn
+        if (const auto st = juce::SystemStats::getEnvironmentVariable ("AMPIRE_STATUS", {}); st.isNotEmpty())                                        // message de la zone d'etat
+            if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->showStatus (juce::String::fromUTF8 (st.toRawUTF8()));
         if (arg (8).startsWith ("d")) if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get()))
         { const int dm = arg (8).getTrailingIntValue(); ae->previewLibrary ((dm >= 3 ? 0 : 1) + 10 * dm, true); }
         if (arg (10).isNotEmpty()) if (auto* ae = dynamic_cast<AmpireEditor*> (ed.get())) ae->previewStackButton (arg (10) != "na", arg (10) == "on");   // apparence du bouton IMPULSE
@@ -210,6 +213,56 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (mode == "colours")
+    {
+        // colours <prefixe png> <capture> : menu « Glow intensity & Colour », nuancier (vrais clics), enregistrement, reouverture
+        using juce::uint32;
+        auto run = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        int bad = 0;
+        auto check = [&bad] (bool ok, const juce::String& what) { std::printf ("%s  %s\n", ok ? "ok " : "NON", what.toRawUTF8()); if (! ok) ++bad; };
+        const auto settings = WigaWindowSize::file ("Ampire");
+        settings.getParentDirectory().createDirectory();
+        settings.replaceWithText ("<StudioWigaSettings defaultSize=\"2\" ledGlow=\"1.0\" ledColour=\"ffeba947\" meterColour=\"ffff8014\"/>");       // reglages d'avant la 1.5
+        AmpireProcessor proc; proc.prepareToPlay (48000.0, 256); proc.loadCapture (0, juce::File (arg (3))); proc.waitForLoads (20000);
+        juce::AudioBuffer<float> buf (2, 256); juce::MidiBuffer mb;
+        auto feed = [&] { for (int k = 0; k < 24; ++k) { for (int i = 0; i < 256; ++i) { const float v = 0.5f * std::sin ((float) (k * 256 + i) * 0.05f); buf.setSample (0, i, v); buf.setSample (1, i, v); } proc.processBlock (buf, mb); run (25); } };
+        std::unique_ptr<juce::AudioProcessorEditor> ed;
+        auto open = [&] { ed.reset(); ed.reset (proc.createEditor()); ed->setSize (1494, 598); ed->setVisible (true); run (300); feed(); };
+        auto snap = [&] { return ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); };
+        auto shot = [&] (const char* n) { auto img = snap(); juce::File o (arg (2) + n + ".png"); o.deleteFile(); juce::FileOutputStream os (o); juce::PNGImageFormat().writeImageToStream (img, os); };
+        auto led = [&] (float uy) { const auto img = snap(); uint32 best = 0; int top = 0; for (int y = -3; y <= 3; ++y) { const auto c = img.getPixelAt (juce::roundToInt (315 * 0.415f), juce::roundToInt (uy * 0.415f) + y); if (c.getRed() + c.getGreen() + c.getBlue() > top) { top = c.getRed() + c.getGreen() + c.getBlue(); best = c.getARGB(); } } return best; };
+        open();
+        auto* ae = dynamic_cast<AmpireEditor*> (ed.get());
+        auto menu = ae->buildContextMenu (-1);
+        juce::StringArray items;
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (it.getItem().text.containsIgnoreCase ("colour") && it.getItem().subMenu != nullptr)
+                for (juce::PopupMenu::MenuItemIterator s (*it.getItem().subMenu); s.next();) if (s.getItem().text.isNotEmpty()) items.add (s.getItem().text + (s.getItem().isEnabled ? "" : " (grise)"));
+        std::printf ("menu couleurs : %s\n", items.joinIntoString (" | ").toRawUTF8());
+        check (items.size() == 4, "les 4 lignes du menu");
+        check (led (560) == 0xffffb000, "ancien orange enregistre -> ambre  " + juce::String::toHexString ((juce::int64) led (560)));
+        auto pick = [&] (int which, int swatchIndex, bool def)
+        {
+            dynamic_cast<AmpireEditor*> (ed.get())->openColourPicker (nullptr, which); run (200);
+            WigaColourPicker* p = nullptr;
+            std::function<void (juce::Component*)> find = [&] (juce::Component* c) { if (auto* w = dynamic_cast<WigaColourPicker*> (c)) p = w; for (auto* k : c->getChildren()) find (k); };
+            find (ed.get());
+            if (p == nullptr) { check (false, "nuancier ouvert"); return; }
+            const float k = juce::jlimit (0.85f, 1.6f, 1494.0f / 747.0f);
+            auto click = [&] (float x, float y) { const juce::Point<float> a (x * k, y * k); const auto now = juce::Time::getCurrentTime(); p->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), a, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, p, p, now, a, now, 1, false)); };
+            if (def) { click (191.0f, 247.0f); run (300); return; }
+            click (26.0f + 27.0f * (float) swatchIndex, 46.0f); run (150); feed(); shot (which == 1 ? "1_nuancier" : which == 2 ? "2_haut" : "3_bouton");
+            click ((float) p->getWidth() / k - 45.0f, 247.0f); run (300);
+        };
+        pick (1, 0, false); check (led (560) == 0xff4fc3f7, "LEDs bleues tout de suite  " + juce::String::toHexString ((juce::int64) led (560)));
+        pick (2, 2, false); pick (3, 5, false);
+        std::printf ("reglages : %s\n", settings.loadFileAsString().replace ("\n", " ").toRawUTF8());
+        open(); check (led (560) == 0xff4fc3f7, "couleur gardee a la reouverture"); shot ("4_reouvert");
+        pick (1, 0, true); feed(); check (led (560) == 0xffffb000, "Default = ambre");
+        AmpireSettings::setMeterColour ("Ampire", false, 0xffff8014); open(); check (led (560) == 0xffff8014, "orange choisi expres : garde");
+        std::printf ("%d erreur(s)\n", bad);
+        return bad;
+    }
     if (mode == "ui")
     {
         // ui <prefixe png> <pnam> <nam A2 lite/full> <nam paliers> : clics sur la facade, etats affiches

@@ -1,5 +1,15 @@
 # Ampire - historique des modifications
 
+## 1.5.1 (25 déc. 2026)
+- Écran et vu-mètres recouverts du même plastique, biseau compris : le reflet part du coin en haut à gauche, sans zone sombre avant lui. La façade n'a pas de reflet.
+- Reflets deux fois plus discrets.
+- Dégradé de l'écran continu, sans paliers, à toutes les tailles de fenêtre.
+- Textes de l'écran et graduations des vu-mètres en Orbitron, comme la façade, calés sur les pixels. Un nom de capture trop long passe sur deux lignes ; les messages longs aussi.
+- Textes de l'écran centrés en hauteur.
+- Vu-mètres : le reflet des LEDs suit la perspective du biseau, orange, adouci, sans zone sombre en bas ; chaque LED y a son propre éclat.
+- Vu-mètres : signes « - » alignés sur les traits de graduation, LEDs calées sur l'échelle.
+- Menu Glow intensity & Colour : titres du nuancier à jour ; une ancienne couleur d'origine encore enregistrée laisse la place à l'ambre, une couleur choisie est gardée.
+
 ## 1.5.0 (24 déc. 2026)
 - Nouvelle façade noire : deux vu-mètres dans leur fenêtre, écran large avec reflet, six potards en aluminium à cadran 0 à 10, boutons BYPASS, A2 LITE, MIXFORM et STACK.
 - Textes, cadrans et LEDs nets à toutes les tailles de fenêtre.

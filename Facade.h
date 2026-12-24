@@ -1,4 +1,5 @@
 #pragma once
+#include "Dither.h"
 // ============================================================================
 // AMPIRE (NINE HANDS | DSP) : outils de dessin de la facade v036 (inclus par PluginEditor.cpp seulement).
 // Tout ce qui est ecrit est du vectoriel cale sur les pixels physiques : la hauteur des capitales est un nombre entier de
@@ -52,12 +53,33 @@ namespace facade
         r.width = juce::GlyphArrangement::getStringWidth (*r.f, t);
         return r;
     }
+    // petites lignes de l'ecran : Bold sous 9 pixels de capitales, sinon le trait de Regular (moins d'un pixel) devient gris
+    inline Face lineFace (float ps, float cap) { return juce::roundToInt (cap * ps) < 9 ? orbitronBold : orbitronRegular; }
+
+    // marge gauche du dessin d'un caractere (en fraction du corps), gardee en memoire
+    inline float inkLeft (Face f, juce::juce_wchar c)
+    {
+        static auto* cache = new std::map<std::pair<int, juce::juce_wchar>, float>();
+        const auto key = std::make_pair ((int) f, c);
+        auto it = cache->find (key);
+        if (it == cache->end())
+        {
+            juce::GlyphArrangement ga; juce::Path p;
+            ga.addLineOfText (font (f, 100.0f), juce::String::charToString (c), 0.0f, 0.0f);
+            ga.createPath (p);
+            it = cache->emplace (key, p.isEmpty() ? 0.0f : p.getBounds().getX() / 100.0f).first;
+        }
+        return it->second;
+    }
+
+    // crisp : le bord gauche de chaque lettre tombe sur un pixel (petits textes de l'ecran), donc des jambages nets et reguliers
     inline float draw (juce::Graphics& g, const juce::String& t, Face fc, float cap, int minPx, float x, float cy,
-                       juce::Justification j = juce::Justification::left, float maxW = 0.0f, juce::Point<float> org = {})
+                       juce::Justification j = juce::Justification::left, float maxW = 0.0f, juce::Point<float> org = {}, bool crisp = false, float shrinkTo = 0.72f)
     {
         const float ps = pixelScale (g);
         auto l = layout (ps, t, fc, cap, minPx, cy, org);
-        while (maxW > 0.0f && l.width > maxW && l.cap > cap * 0.72f)      // trop long : un pixel de moins, puis points de suspension
+        const float smallest = l.cap * shrinkTo + 0.5f / ps;
+        while (maxW > 0.0f && l.width > maxW && l.cap > smallest)         // trop long : un pixel de moins, puis points de suspension
         {
             cap = l.cap - 1.0f / ps;
             l = layout (ps, t, fc, cap, 1, cy, org);
@@ -75,12 +97,88 @@ namespace facade
         const float x0 = j.testFlags (juce::Justification::horizontallyCentred) ? x - 0.5f * w : j.testFlags (juce::Justification::right) ? x - w : x;
         g.setFont (*l.f);
         ga.moveRangeOfGlyphs (0, -1, std::round ((x0 + org.x) * ps) / ps - org.x, l.base);
+        if (crisp && l.cap * ps < 20.0f)
+            for (int i = 0; i < ga.getNumGlyphs(); ++i)
+            {
+                const auto& gl = ga.getGlyph (i);
+                if (gl.isWhitespace()) continue;
+                const float ink = gl.getLeft() + inkLeft (fc, gl.getCharacter()) * l.cap / capRatio (fc) + org.x;
+                ga.moveRangeOfGlyphs (i, 1, std::round (ink * ps) / ps - ink, 0.0f);
+            }
         ga.draw (g);
         return w;
     }
 
-    // reduction par moyenne de surface (exacte, alpha premultiplie)
-    inline juce::Image shrink (const juce::Image& srcIn, int w, int h)
+    // plus grande hauteur de capitales (points) qui fait tenir t dans maxW, sans descendre sous minPx pixels
+    inline float fitCap (float ps, const juce::String& t, Face fc, float cap, int minPx, float maxW)
+    {
+        int px = juce::jmax (minPx, juce::roundToInt (cap * ps));
+        while (px > minPx && layout (ps, t, fc, (float) px / ps, 1, 0.0f).width > maxW) --px;
+        return (float) px / ps;
+    }
+
+    // texte sur plusieurs lignes (message) : coupe aux espaces, centre en hauteur sur cy ; reduit un peu s'il y a trop de lignes
+    inline void drawLines (juce::Graphics& g, const juce::String& t, Face fc, float cap, int minPx, float x, float cy, juce::Justification j, float maxW, int maxLines, float lineStep = 0.0f)
+    {
+        const float ps = pixelScale (g);
+        juce::StringArray words, out;
+        words.addTokens (t.replace ("   ", " \n "), " ", {}); words.removeEmptyStrings (false);      // trois espaces : nouvelle ligne
+        for (int px = juce::jmax (minPx, juce::roundToInt (cap * ps)); ; --px)
+        {
+            out.clear(); cap = (float) px / ps;
+            juce::String line;
+            for (auto& w : words)
+            {
+                if (w == "\n") { if (line.isNotEmpty()) out.add (line); line = {}; continue; }
+                const auto test = line.isEmpty() ? w : line + " " + w;
+                if (line.isNotEmpty() && layout (ps, test, fc, cap, 1, 0.0f).width > maxW) { out.add (line); line = w; } else line = test;
+            }
+            if (line.isNotEmpty()) out.add (line);
+            if (out.size() <= maxLines || px <= minPx) break;
+        }
+        while (out.size() > maxLines) { out.set (out.size() - 2, out[out.size() - 2] + " " + out[out.size() - 1]); out.remove (out.size() - 1); }
+        const float step = std::round ((lineStep > 0.0f ? lineStep : cap * 1.75f) * ps) / ps;
+        for (int i = 0; i < out.size(); ++i) draw (g, out[i], fc, cap, 1, x, cy + ((float) i - 0.5f * (float) (out.size() - 1)) * step, j, maxW, {}, true, 1.0f);
+    }
+
+    // tres petite inscription (graduations des vu-metres) : chaque signe est cale sur un pixel ; un peu resserree en largeur
+    // si elle ne tient pas dans maxW a la hauteur minimale lisible. En dessous de 7 pixels de haut, la barre du zero d'Orbitron
+    // boucherait le chiffre : on prend son O (meme dessin, sans barre).
+    inline void drawTag (juce::Graphics& g, const juce::String& text, Face fc, float cap, int minPx, float x, float cy, bool right, float maxW, float dashY, float dashH)
+    {
+        const float ps = pixelScale (g);
+        const auto t = juce::jmax (minPx, juce::roundToInt (cap * ps)) < 7 ? text.replaceCharacter ('0', 'O') : text;
+        const auto l = layout (ps, t, fc, cap, minPx, cy);
+        const float narrow = juce::jlimit (0.75f, 1.0f, maxW / juce::jmax (0.01f, l.width));
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (*l.f, t, 0.0f, 0.0f);
+        const float x0 = right ? x - l.width * narrow : x;
+        juce::Path all;
+        float dashX = -1.0f, dashW = 0.0f;
+        for (int i = 0; i < ga.getNumGlyphs(); ++i)
+        {
+            juce::Path p;
+            ga.getGlyph (i).createPath (p);
+            if (p.isEmpty()) continue;
+            p.applyTransform (juce::AffineTransform::scale (narrow, 1.0f).translated (x0, l.base));
+            const float ink = p.getBounds().getX(), at = std::round (ink * ps) / ps;
+            // signe moins : meme hauteur et meme epaisseur que le trait de graduation, au moins un pixel avant le chiffre
+            if (ga.getGlyph (i).getCharacter() == '-') { dashX = at; dashW = std::round (p.getBounds().getWidth() * ps) / ps; continue; }
+            if (dashX >= 0.0f)
+            {
+                const float w = juce::jmax (2.0f / ps, juce::jmin (dashW, at - 1.0f / ps - dashX));
+                all.addRectangle (juce::jmin (dashX, at - 1.0f / ps - w), dashY, w, dashH);
+                dashX = -1.0f;
+            }
+            p.applyTransform (juce::AffineTransform::translation (at - ink, 0.0f));
+            all.addPath (p);
+        }
+        g.fillPath (all);
+    }
+
+    // reduction par moyenne de surface (exacte, alpha premultiplie). grain : arrondi trame (bruit bleu, 1 niveau sur 255) pour
+    // que les degrades sombres restent continus ; seulement pour une image opaque (le fond)
+    inline juce::Image shrink (const juce::Image& srcIn, int w, int h, bool grain = false)
     {
         const auto src = srcIn.convertedToFormat (juce::Image::ARGB);
         const int sw = src.getWidth(), sh = src.getHeight();
@@ -129,20 +227,29 @@ namespace facade
                 }
             }
             auto* d = od.getLinePointer (y);
-            for (int x = 0; x < w; ++x) for (int q = 0; q < 4; ++q) d[x * od.pixelStride + q] = (juce::uint8) juce::jlimit (0, 255, juce::roundToInt (acc[(size_t) (x * 4 + q)]));
+            for (int x = 0; x < w; ++x)
+            {
+                float t = 0.0f;
+                if (grain)
+                {
+                    const float u = ((float) ditherTile[y & 63][x & 63] + 0.5f) / 256.0f;                     // 0..1, uniforme
+                    t = u < 0.5f ? std::sqrt (2.0f * u) - 1.0f : 1.0f - std::sqrt (2.0f * (1.0f - u));        // -1..1, triangulaire
+                }
+                for (int q = 0; q < 4; ++q) d[x * od.pixelStride + q] = (juce::uint8) juce::jlimit (0, 255, juce::roundToInt (acc[(size_t) (x * 4 + q)] + t));
+            }
         }
         return out;
     }
 
     // image a la taille demandee, gardee en memoire (peu de tailles differentes : une par fenetre ouverte)
-    inline juce::Image sized (const juce::Image& src, int w, int h)
+    inline juce::Image sized (const juce::Image& src, int w, int h, bool grain = false)
     {
         struct Entry { const void* id; int w, h; juce::Image img; };
         static auto* cache = new std::vector<Entry>();
         const void* id = src.getPixelData().get();
         for (auto& e : *cache) if (e.id == id && e.w == w && e.h == h) return e.img;
         if (cache->size() > 40) cache->erase (cache->begin(), cache->begin() + 20);
-        cache->push_back ({ id, w, h, shrink (src, w, h) });
+        cache->push_back ({ id, w, h, shrink (src, w, h, grain) });
         return cache->back().img;
     }
 
