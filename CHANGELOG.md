@@ -1,5 +1,9 @@
 # Ampire - historique des modifications
 
+## 1.3.10 (24 déc. 2026)
+- Potard A2 SIZE / GAIN STEP : quand on change de capture avec la bibliothèque ou MixForm ouvert, il ne passe plus par-dessus la fenêtre.
+- GAIN STEP : la ligne d'état affiche le palier réellement choisi (elle pouvait afficher le palier précédent).
+
 ## 1.3.9 (24 déc. 2026)
 - Nouveau paramètre « Gain step », séparé de « A2 size ». Sur les captures paramétriques en paliers (conteneur de 3 modèles et plus, ex. Janus), le potard GAIN STEP règle ce paramètre, qui démarre au palier du milieu (neutre) au lieu du palier le plus haut. A2 SIZE garde son propre réglage (FULL par défaut) pour les captures A2 à 2 tailles.
 - Le potard se rattache au bon paramètre à chaque changement de capture : automation et MIDI Learn séparés (« Gain step » / « A2 size »). Les projets enregistrés avec une capture en paliers repartent au palier du milieu.

@@ -799,13 +799,14 @@ public:
         const auto b = knobs[5]->getBounds();
         const bool vis = knobs[5]->isVisible(), dim = knobs[5]->dimmed;
         auto fmt = knobs[5]->format;
+        const int z = getIndexOfChildComponent (knobs[5].get());      // meme rang : jamais par-dessus la bibliotheque ou MixForm
         removeChildComponent (knobs[5].get());
         knobs[5] = std::make_unique<Knob> (proc, gain ? "gainstep" : "size", gain ? AmpireProcessor::lGainStep : AmpireProcessor::lSize);
         knobs[5]->format = fmt;
         knobs[5]->dimmed = dim;
         knobs[5]->onValue = [this] { onSizeValue(); };
         knobs[5]->setBounds (b);
-        addChildComponent (*knobs[5]);
+        addChildComponent (*knobs[5], z);
         knobs[5]->setVisible (vis);
         askRepaint (sizeLabelArea());
         askRepaint (valueArea (5));
@@ -813,7 +814,7 @@ public:
     int sizeStep() const
     {
         const auto& bp = info[0].meta.breakpoints;
-        const double v = proc.apvts.getRawParameterValue (sizeParamId())->load();
+        const double v = proc.apvts.getParameter (sizeParamId())->getValue();      // valeur deja a jour pendant onValue (plage 0..1)
         for (size_t i = 0; i < bp.size(); ++i) if (v < bp[i]) return (int) i;
         return (int) bp.size();
     }
