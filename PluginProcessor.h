@@ -122,7 +122,7 @@ public:
     // ---------------------------------------------------------------- MIDI Learn (clic droit)
     enum LearnType { learnContinuous, learnToggle, learnTrigger };
     struct LearnDef { const char* id; const char* name; int type; };
-    enum { lInput, lBass, lMiddle, lTreble, lOutput, lSize,   // continus
+    enum { lInput, lBass, lMiddle, lTreble, lOutput, lSize, lGainStep,   // continus (MIDI enregistre par nom : l'ordre peut changer)
            lActive,                                         // bascule
            lPrev, lNext, lPrevPreset, lNextPreset,          // impulsions
            numLearn };
@@ -197,7 +197,7 @@ private:
     void emptyTrash();
     void updateLatency();
     int  osFactorParam() const;
-    double slotSize (int s) const;
+    double sizeFor (const CaptureMeta& m) const;               // A2 SIZE (2 tailles) ou GAIN STEP (3 modeles et plus)
 
     std::unique_ptr<juce::XmlElement> buildStateXml (bool embed) const;
     void applyStateXml (const juce::XmlElement&);
@@ -273,7 +273,7 @@ private:
     float peakIn = 0.0f, peakOut = 0.0f;
     double cpuSmooth = 0.0;
 
-    std::atomic<float> *pActive, *pInput, *pBass, *pMiddle, *pTreble, *pOutput, *pSize, *pTone, *pNorm,
+    std::atomic<float> *pActive, *pInput, *pBass, *pMiddle, *pTreble, *pOutput, *pSize, *pGainStep, *pTone, *pNorm,
                        *pCalIn, *pCalLevel, *pOversample, *pLowCut, *pHighCut, *pInputSel;
 
     // ---- anti-gel : MIDI (thread audio) -> parametres (timer)

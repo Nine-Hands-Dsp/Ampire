@@ -578,20 +578,10 @@ public:
             auto* k = knobs[i].get();
             const juce::String name (defs[i].name);
             const bool isSize = i == 5;
-            k->onValue = [this, k, name, isSize]
+            if (isSize) { k->onValue = [this] { onSizeValue(); }; continue; }
+            k->onValue = [this, k, name]
             {
                 const auto& prm = k->param;
-                if (isSize)
-                {
-                    const int n = numSizes();
-                    const int st = sizeStep();
-                    askRepaint (sizeLabelArea());
-                    askRepaint (valueArea (5));
-                    if (n == 0) showStatus ("A2 SIZE   only for A2 captures with several sizes");
-                    else if (n == 2) showStatus (juce::String ("A2 SIZE   ") + (st == 1 ? "FULL (best quality)" : "LITE (less CPU)"));
-                    else showStatus ("GAIN STEP   " + juce::String (st + 1) + " / " + juce::String (n));
-                    return;
-                }
                 askRepaint (valueArea (k == knobs[0].get() ? 0 : k == knobs[1].get() ? 1 : k == knobs[2].get() ? 2 : k == knobs[3].get() ? 3 : 4));
                 showStatus (name + "   " + prm.getText (prm.getValue(), 32) + " " + prm.getLabel());
             };
@@ -788,10 +778,42 @@ public:
     //  - conteneur a 3+ modeles  : « GAIN STEP » LOW ... HIGH (captures parametriques en paliers, ex. Janus)
     //  - sans conteneur          : « A2 SIZE » grise
     int numSizes() const { return info[0].loaded && info[0].meta.slimmable ? (int) info[0].meta.breakpoints.size() + 1 : 0; }
+    // potard 5 : parametre « size » (A2 SIZE) ou « gainstep » (GAIN STEP, captures en paliers) selon la capture chargee
+    const char* sizeParamId() const { return numSizes() > 2 ? "gainstep" : "size"; }
+    void onSizeValue()
+    {
+        const int n = numSizes();
+        const int st = sizeStep();
+        askRepaint (sizeLabelArea());
+        askRepaint (valueArea (5));
+        if (n == 0) showStatus ("A2 SIZE   only for A2 captures with several sizes");
+        else if (n == 2) showStatus (juce::String ("A2 SIZE   ") + (st == 1 ? "FULL (best quality)" : "LITE (less CPU)"));
+        else showStatus ("GAIN STEP   " + juce::String (st + 1) + " / " + juce::String (n));
+    }
+    // le potard est rattache au bon parametre a chaque changement de capture (ses reglages, son MIDI Learn)
+    void rebindSizeKnob()
+    {
+        const bool gain = numSizes() > 2;
+        if (gain == sizeIsGain && knobs[5] != nullptr) return;
+        sizeIsGain = gain;
+        const auto b = knobs[5]->getBounds();
+        const bool vis = knobs[5]->isVisible(), dim = knobs[5]->dimmed;
+        auto fmt = knobs[5]->format;
+        removeChildComponent (knobs[5].get());
+        knobs[5] = std::make_unique<Knob> (proc, gain ? "gainstep" : "size", gain ? AmpireProcessor::lGainStep : AmpireProcessor::lSize);
+        knobs[5]->format = fmt;
+        knobs[5]->dimmed = dim;
+        knobs[5]->onValue = [this] { onSizeValue(); };
+        knobs[5]->setBounds (b);
+        addChildComponent (*knobs[5]);
+        knobs[5]->setVisible (vis);
+        askRepaint (sizeLabelArea());
+        askRepaint (valueArea (5));
+    }
     int sizeStep() const
     {
         const auto& bp = info[0].meta.breakpoints;
-        const double v = proc.apvts.getRawParameterValue ("size")->load();
+        const double v = proc.apvts.getRawParameterValue (sizeParamId())->load();
         for (size_t i = 0; i < bp.size(); ++i) if (v < bp[i]) return (int) i;
         return (int) bp.size();
     }
@@ -991,7 +1013,7 @@ public:
             juce::String fmt = m.family;
             if (m.slimmable && ! m.breakpoints.empty())
             {
-                const double v = proc.apvts.getRawParameterValue ("size")->load();
+                const double v = proc.apvts.getRawParameterValue (m.breakpoints.size() >= 2 ? "gainstep" : "size")->load();
                 size_t idx = m.breakpoints.size();
                 for (size_t i = 0; i < m.breakpoints.size(); ++i) if (v < m.breakpoints[i]) { idx = i; break; }
                 const size_t nSizes = m.breakpoints.size() + 1;
@@ -1334,6 +1356,7 @@ private:
             if (info[s].error.isNotEmpty() && info[s].error != old) errUntil[s] = juce::Time::getMillisecondCounter() + 5000;
             const bool sizable = info[s].loaded && info[s].meta.slimmable;
             knobs[5]->dimmed = ! sizable;
+            rebindSizeKnob();
             knobs[5]->repaint();
             askRepaint (sizeLabelArea());
         }
@@ -1469,6 +1492,7 @@ private:
     Lever power;
     IconBtn gear;
     std::unique_ptr<Knob> knobs[6];
+    bool sizeIsGain = false;                 // potard 5 rattache a « gainstep » (captures en paliers) plutot qu'a « size »
     SlotUI slot[1];
     LibraryPanel library;
     MixFormPanel mixPanel { proc };

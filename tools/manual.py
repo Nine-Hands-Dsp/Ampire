@@ -17,7 +17,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS, OUT = sys.argv[1], sys.argv[2]
-VERSION = "1.3.6"
+VERSION = "1.3.9"
 TMP = os.path.dirname(os.path.abspath(OUT))
 MA = os.path.join(ROOT, "tools", "manual_assets")
 for n, f in (("Pop", os.path.join(ROOT, "assets", "Poppins-Regular.ttf")), ("PopM", os.path.join(ROOT, "assets", "Poppins-Medium.ttf")),
@@ -253,7 +253,7 @@ story += [P("5. Les potards", "h1"),
 for h, x in [("INPUT", "Gain d'entrée avant la capture, de <b>−20 à +20 dB</b> (0 par défaut). C'est lui qui fait plus ou moins « saturer » l'ampli modélisé, comme le volume de la guitare. Le vu-mètre IN montre le niveau après INPUT."),
              ("BASS / MIDDLE / TREBLE", "Pile de tonalité du plugin NAM d'origine, après la capture, de <b>0 à 10</b> ; <b>5 = neutre</b> (aucune correction). Clic droit &gt; <b>Tone stack</b> la met hors circuit."),
              ("OUTPUT", "Volume de sortie, de <b>−40 à +40 dB</b> (0 par défaut), après la tonalité. Le niveau de départ dépend du mode choisi dans clic droit &gt; Output level (chapitre 9)."),
-             ("A2 SIZE", "Les captures A2 « slimmables » contiennent plusieurs tailles du même modèle : <b>FULL</b> = la meilleure qualité, <b>LITE</b> = moins de CPU. Sur un conteneur à plusieurs sous-modèles (par exemple une échelle de gains), le potard devient <b>GAIN STEP</b> et choisit le sous-modèle (<b>n / N</b>, de LOW à HIGH). Le passage se fait par fondu. Le potard est grisé quand la capture n'a qu'une taille (A1, LSTM, A2 simple).")]:
+             ("A2 SIZE", "Les captures A2 « slimmables » contiennent plusieurs tailles du même modèle : <b>FULL</b> = la meilleure qualité, <b>LITE</b> = moins de CPU. Sur un conteneur à plusieurs sous-modèles (par exemple une échelle de gains), le potard devient <b>GAIN STEP</b> et choisit le sous-modèle (<b>n / N</b>, de LOW à HIGH). GAIN STEP est un réglage à part (« Gain step » dans l'automation et le MIDI Learn) : il démarre au palier du milieu, le neutre, et ne touche pas au réglage A2 SIZE, qui démarre à FULL. Le passage se fait par fondu. Le potard est grisé quand la capture n'a qu'une taille (A1, LSTM, A2 simple).")]:
     story += [P(h, "h2"), P(x)]
 story += [KeepTogether([img(a2_img, W * 0.62), P("A2 SIZE sur une capture A2 slimmable (FULL), puis GAIN STEP sur un conteneur à plusieurs sous-modèles.", "small")])]
 
