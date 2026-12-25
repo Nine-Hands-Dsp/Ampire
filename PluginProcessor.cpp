@@ -1124,14 +1124,12 @@ void AmpireProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml->setAttribute ("stack", stackOn.load() ? 1 : 0);
     xml->setAttribute ("accent", juce::String::toHexString ((juce::int64) accentColour.load()));
     xml->setAttribute ("lastFolder", lastFolder.getFullPathName());
-    ownSize.save (*xml);
     copyXmlToBinary (*xml, dest);
 }
 
 void AmpireProcessor::setStateInformation (const void* data, int size)
 {
     auto xml = getXmlFromBinary (data, size);
-    if (xml != nullptr) ownSize.load (*xml);
     if (xml == nullptr || ! xml->hasTagName ("AMPIRE")) return;
     applyStateXml (*xml);
     presetName = xml->getStringAttribute ("preset");

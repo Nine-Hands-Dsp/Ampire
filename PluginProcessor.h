@@ -147,7 +147,7 @@ public:
 
     // ---------------------------------------------------------------- interface
     std::atomic<juce::uint32> accentColour { 0xffe9e7e1 };
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
     std::unique_ptr<NhdReaperHost> reaperHost;
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, cpuLoad { 0.0f };
     std::atomic<bool> clipIn { false }, clipOut { false };

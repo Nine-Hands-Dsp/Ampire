@@ -1365,7 +1365,7 @@ AmpireEditor::AmpireEditor (AmpireProcessor& p) : AudioProcessorEditor (&p), pro
     setResizeLimits (kWin, kWinH, (int) std::lround (kWin * 2.5f), (int) std::lround (kWinH * 2.5f));   // jusqu'a 150 %
     hostLock.setLimits (kWin, kWinH, (int) std::lround (kWin * 2.5f), (int) std::lround (kWinH * 2.5f));
     getConstrainer()->setFixedAspectRatio ((double) kVisW / (double) kVisH);
-    // taille de la fenêtre : celle choisie pour elle (enregistrée avec le projet), sinon la taille par défaut
+    // taille de la fenêtre : celle choisie pour elle (le temps de la session), sinon la taille par défaut
     sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, scaleWidth (0) }, { 75, scaleWidth (1) }, { 100, scaleWidth (2) } }, (int) std::lround (kWin * 2.5f),
                      [this] (int w) { setWindowWidth (w); }, NineHandsWindow::SizeKeeper::byWidth);
 }
