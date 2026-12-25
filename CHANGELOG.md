@@ -1,5 +1,10 @@
 # Ampire - historique des modifications
 
+## 1.5.2 (25 déc. 2026)
+- Écran : textes plus petits (environ 20 %), lignes plus aérées.
+- Écran : les messages longs ne sont plus coupés en bas ; messages GAIN et A2 LITE plus courts.
+- Écran : la marque n'est plus répétée quand elle est déjà dans le nom du modèle.
+
 ## 1.5.1 (25 déc. 2026)
 - Écran et vu-mètres recouverts du même plastique, biseau compris : le reflet part du coin en haut à gauche, sans zone sombre avant lui. La façade n'a pas de reflet.
 - Reflets deux fois plus discrets.

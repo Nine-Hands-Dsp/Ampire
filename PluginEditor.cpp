@@ -95,7 +95,7 @@ namespace
     const juce::Rectangle<float> rRow[1] = { R (536, 176, 3064, 634) };
     constexpr float kInfoX = 632.0f, kDividerX = 2130.0f, kStatusCx = 2513.0f, kStatusW = 730.0f, kStatusLineCy = 405.0f;      // milieu de l'ecran
     constexpr float kLcdMidY = 405.0f;
-    const juce::Rectangle<float> rStatus = R (2140, 196, 2890, 508), rStatusText = R (2163, 200, 2863, 560);
+    const juce::Rectangle<float> rStatus = R (2134, 194, 2894, 616), rStatusText = R (2163, 200, 2863, 560);
     const juce::Rectangle<float> rMenu = R (2901, 213, 3027, 597), rLib = R (2929, 241, 2999, 311), rPrev = R (2929, 407, 2999, 477), rNext = R (2929, 499, 2999, 569);
     // vu-metres : segments, reflet de chaque LED sur le bord de la fenetre ; ecretage = haut de la barre en rouge vif
     const juce::Rectangle<float> rMeterWinIn = R (254, 176, 421, 634), rMeterWinOut = R (3179, 176, 3346, 634);
@@ -451,12 +451,12 @@ class LcdControl : public ParamControl
 public:
     LcdControl (AmpireProcessor& p, int capSlot) : ParamControl (p, kCapIds[capSlot], AmpireProcessor::learnForCap (capSlot)) {}
     CapControl spec;
-    static constexpr float kCap = 34.0f;                                   // capitales (unites de la maquette)
+    static constexpr float kCap = 27.0f;                                   // capitales (unites de la maquette)
     // largeur la plus grande possible (la ligne ne bouge pas quand la valeur change)
     float widthFor (float ps, float cap) const
     {
         auto w = [&] (const juce::String& t) { return facade::layout (ps, t, facade::orbitronBold, D (cap), 6, 0.0f).width; };
-        if (spec.isSwitch && spec.onIndex >= 0) return D (46.0f) + w (spec.label);
+        if (spec.isSwitch && spec.onIndex >= 0) return D (37.0f) + w (spec.label);
         float m = juce::jmax (w (value (0.0f)), w (value (1.0f)), w (spec.label + "  " + "8.8"));
         for (int i = 1; spec.isSwitch && i < spec.options.size(); ++i) m = juce::jmax (m, w (spec.label + "  " + spec.options[i].toUpperCase()));
         return m;
@@ -472,13 +472,13 @@ public:
         if (spec.isSwitch && spec.onIndex >= 0)
         {
             const bool on = norm() > 0.5f;
-            const float d = std::round (juce::jmax (5.0f, D (28.0f) * ps)) / ps;
+            const float d = std::round (juce::jmax (5.0f, D (22.0f) * ps)) / ps;
             const auto l = facade::layout (ps, "X", facade::orbitronBold, D (cap), 6, cy, org);
             const float y = std::round ((l.base - 0.5f * l.cap - 0.5f * d + org.y) * ps) / ps - org.y;
             g.setColour (on ? juce::Colour (0xff4fc3f7) : kSilk.withAlpha (0.28f));
             g.fillEllipse (0.0f, y, d, d);
             g.setColour (kSilk.withAlpha ((on ? 1.0f : 0.5f) * hover));
-            facade::draw (g, spec.label, facade::orbitronBold, D (cap), 6, D (46.0f), cy, juce::Justification::left, 0.0f, org, true);
+            facade::draw (g, spec.label, facade::orbitronBold, D (cap), 6, D (37.0f), cy, juce::Justification::left, 0.0f, org, true);
         }
         else { g.setColour (kSilk.withAlpha (hover)); facade::draw (g, value (norm()), facade::orbitronBold, D (cap), 6, 0.0f, cy, juce::Justification::left, 0.0f, org, true); }
         if (LearnBlink::shown (proc, learnIdx)) LearnBlink::draw (g, getLocalBounds().toFloat(), 3.0f);
@@ -539,7 +539,7 @@ public:
         bypass.onClick = [this] { const bool on = ! bypassed(); gesture ("active", on ? 0.0f : 1.0f); showStatus (on ? "BYPASS   ON" : "BYPASS   OFF"); };
         lite.onClick = [this]
         {
-            if (numSizes() != 2) { showStatus ("A2 LITE   only for A2 captures with two sizes"); return; }
+            if (numSizes() != 2) { showStatus ("A2 LITE   only one size in this capture"); return; }
             gesture ("size", sizeStep() == 1 ? 0.0f : 1.0f);
             showStatus (sizeStep() == 1 ? "A2 FULL   (best quality)" : "A2 LITE   (less CPU)");
         };
@@ -708,7 +708,7 @@ public:
             if (i == 5)
             {
                 if (numSizes() > 2) showStatus ("GAIN   step " + juce::String (sizeStep() + 1) + " / " + juce::String (numSizes()));
-                else if (k->isMouseButtonDown()) showStatus ("GAIN   only for captures with their own gain control");
+                else if (k->isMouseButtonDown()) showStatus ("GAIN   fixed in this capture");
                 return;
             }
             static const char* const names[5] = { "INPUT", "BASS", "MIDDLE", "TREBLE", "OUTPUT" };
@@ -754,12 +754,12 @@ public:
         {
             if (r.empty()) return;
             float cap = LcdControl::kCap, total = 0.0f;
-            float gap = D (64.0f);
+            float gap = D (56.0f);
             for (;; cap -= 1.0f)
             {
                 total = gap * (float) (r.size() - 1);
                 for (auto* l : r) total += l->widthFor (ps, cap);
-                if (total <= D (w) || cap <= 22.0f) break;
+                if (total <= D (w) || cap <= 20.0f) break;
             }
             if (total > D (w) && r.size() > 1)                       // toujours trop large : on resserre
                 gap = juce::jmax (D (30.0f), gap - (total - D (w)) / (float) (r.size() - 1));
@@ -806,9 +806,9 @@ public:
         const auto name = m.title.isNotEmpty() ? m.title : m.fileName;
         bool row = false;
         if (info[0].loaded) for (int c = capBoost; c < numCapSlots; ++c) row = row || m.control (c) != nullptr;
-        InfoRows y { 30.0f, 128.0f, 203.0f, 293.0f, false };
-        if (info[0].loaded && facade::layout (ps, name, facade::orbitronBold, D (46.0f), 8, 0.0f).width > wInfo) y = { 52.0f, 166.0f, 241.0f, 326.0f, true };
-        const float top = kLcdMidY - 0.5f * (row ? y.row + 17.0f : y.l3 + 16.5f);
+        InfoRows y { 23.0f, 101.0f, 163.0f, 231.0f, false };
+        if (info[0].loaded && facade::layout (ps, name, facade::orbitronBold, D (36.0f), 8, 0.0f).width > wInfo) y = { 43.0f, 140.0f, 202.0f, 270.0f, true };
+        const float top = kLcdMidY - 0.5f * (row ? y.row + 13.5f : y.l3 + 13.0f);
         y.title += top; y.l2 += top; y.l3 += top; y.row += top;
         return y;
     }
@@ -825,20 +825,21 @@ public:
             g.setColour (kSilk.withAlpha (alpha));
             // nom trop long pour une ligne : deux lignes, plutot que des lettres minuscules
             if (! rows.two)
-                facade::draw (g, t, facade::orbitronBold, D (60.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, {}, true);
-            else facade::drawLines (g, t, facade::orbitronBold, D (42.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, 2, D (62.0f));
+                facade::draw (g, t, facade::orbitronBold, D (46.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, {}, true);
+            else facade::drawLines (g, t, facade::orbitronBold, D (34.0f), 8, x, D (rows.title), juce::Justification::left, wInfo, 2, D (52.0f));
         };
-        auto line2 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (35.0f)), D (35.0f), 6, x, D (rows.l2), juce::Justification::left, wInfo, {}, true); };
-        auto line3 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (35.0f)), D (33.0f), 6, x, D (rows.l3), juce::Justification::left, wInfo, {}, true); };
+        auto line2 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (27.0f)), D (27.5f), 6, x, D (rows.l2), juce::Justification::left, wInfo, {}, true); };
+        auto line3 = [&] (const juce::String& t, float alpha) { g.setColour (kSilk.withAlpha (alpha)); facade::draw (g, t, facade::lineFace (ps, D (27.0f)), D (26.0f), 6, x, D (rows.l3), juce::Justification::left, wInfo, {}, true); };
         if (showErr)
         {
             g.setColour (col::err);
-            facade::drawLines (g, inf.error, facade::orbitronBold, D (38.0f), 7, x, D (kLcdMidY), juce::Justification::left, wInfo, 4);
+            facade::drawLines (g, inf.error, facade::orbitronBold, D (31.0f), 7, x, D (kLcdMidY), juce::Justification::left, wInfo, 4);
         }
         else if (inf.loaded)
         {
             title (m.title.isNotEmpty() ? m.title : m.fileName, 1.0f);
-            const auto gear = (m.gearMake + " " + m.gearModel).trim();
+            const auto mk = m.gearMake.trim(), md = m.gearModel.trim();
+            const auto gear = md.containsIgnoreCase (mk) ? md : mk.containsIgnoreCase (md) ? mk : mk + " " + md;      // marque deja dans le modele (ou l'inverse)
             juce::StringArray l2;
             if (gear.isNotEmpty()) l2.add (gear);
             if (m.gearType.isNotEmpty()) l2.add (m.gearType.replace ("_", " "));
@@ -981,14 +982,14 @@ public:
         if (! g.clipRegionIntersects (toInt (rStatus))) return;
         // etat : message (reglage en cours, preset, MIDI Learn), sinon CPU / latence
         const auto st = statusText();
-        const float midY = rightRow ? kStatusLineCy - 40.0f : kStatusLineCy;          // des reglages dessous : on remonte
+        const float midY = rightRow ? kStatusLineCy - 45.0f : kStatusLineCy;          // des reglages dessous : on remonte
         if (st.isNotEmpty())
         {
             g.setColour (kSilk);
             const float ps = facade::pixelScale (g);
-            if (facade::layout (ps, st, facade::orbitronBold, D (42.0f), 7, 0.0f).width <= D (kStatusW))
-                facade::draw (g, st, facade::orbitronBold, D (42.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, 0.0f, {}, true);
-            else facade::drawLines (g, st, facade::orbitronBold, D (38.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, D (660.0f), 4);
+            if (facade::layout (ps, st, facade::orbitronBold, D (33.0f), 7, 0.0f).width <= D (610.0f))
+                facade::draw (g, st, facade::orbitronBold, D (33.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, 0.0f, {}, true);
+            else facade::drawLines (g, st, facade::orbitronBold, D (30.0f), 7, D (kStatusCx), D (midY), juce::Justification::horizontallyCentred, D (680.0f), 3);
         }
         else
         {
@@ -1000,11 +1001,11 @@ public:
             const auto delay = "LATENCY " + (lat == 0 ? juce::String ("0 (none added)") : juce::String (lat) + " smp " + juce::String (ms, 2) + " ms");
             const float ps = facade::pixelScale (g);
             // une seule taille pour les deux lignes, calculee sur la charge la plus large : elle ne bouge pas quand le CPU change
-            const auto face = facade::lineFace (ps, D (35.0f));
-            const float cap = juce::jmin (facade::fitCap (ps, "CPU 88.8 %" + rate, face, D (33.0f), 6, D (kStatusW)),
-                                          facade::fitCap (ps, delay, face, D (33.0f), 6, D (kStatusW)));
-            facade::draw (g, "CPU " + juce::String (shownCpu, 1) + " %" + rate, face, cap, 6, D (kStatusCx), D (midY - 40.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
-            facade::draw (g, delay, face, cap, 6, D (kStatusCx), D (midY + 40.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
+            const auto face = facade::lineFace (ps, D (27.0f));
+            const float cap = juce::jmin (facade::fitCap (ps, "CPU 88.8 %" + rate, face, D (26.0f), 6, D (kStatusW)),
+                                          facade::fitCap (ps, delay, face, D (26.0f), 6, D (kStatusW)));
+            facade::draw (g, "CPU " + juce::String (shownCpu, 1) + " %" + rate, face, cap, 6, D (kStatusCx), D (midY - 34.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
+            facade::draw (g, delay, face, cap, 6, D (kStatusCx), D (midY + 34.0f), juce::Justification::horizontallyCentred, D (kStatusW), {}, true);
         }
     }
 

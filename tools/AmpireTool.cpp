@@ -213,6 +213,45 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (mode == "status")
+    {
+        // status <capture> <capture a beaucoup de reglages> <png> : chaque message de la zone d'etat, a plusieurs tailles, doit tenir dans
+        // la zone redessinee (sinon il est coupe a l'ecran) : aucun pixel ne change en dehors
+        AmpireProcessor proc; proc.prepareToPlay (48000.0, 256);
+        auto run = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        const char* msgs[] = { "GAIN   fixed in this capture", "GAIN   step 3 / 12", "A2 LITE   only one size in this capture", "A2 FULL   (best quality)", "A2 LITE   (less CPU)", "BYPASS   OFF",
+            "OUTPUT   +40.0 dB", "PRESENCE BOOST   10.0", "IMPULSE STACK   load Impulse on this track", "IMPULSE STACK   REAPER only", "IMPULSE STACK   OFF",
+            "Preset saved: Rythmique tres saturee pour morceau numero 12 version longue", "PRESET   Rythmique tres saturee pour morceau numero 12 version longue",
+            "Default capture folder: Captures_personnelles_guitare_et_basse_2026", "Preset exported: Rythmique tres saturee.ampire", "Not an Ampire preset", "Export failed",
+            "MIDI LEARN: move a control for A2 Full / Lite", "MIDI LEARN: move a control for Previous capture", "Power (bypass) = CC 127 channel 16", "Next capture = Program Change 127 channel 16" };
+        int bad = 0, n = 0;
+        for (int c = 0; c < 2; ++c)
+        {
+            proc.loadCapture (0, juce::File (arg (2 + c))); proc.waitForLoads (20000);
+            for (int w : { 747, 800, 934, 1121, 1300, 1494, 1867, 2241 })
+            {
+                std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+                ed->setSize (w, juce::roundToInt ((float) w * 0.4f)); ed->setVisible (true); run (350);
+                auto* ae = dynamic_cast<AmpireEditor*> (ed.get());
+                const float k = (float) w / 3600.0f;
+                const juce::Rectangle<int> cell ((int) std::ceil (2133.0f * k) + 1, (int) (180.0f * k), (int) (766.0f * k) - 1, (int) (450.0f * k));
+                const auto zone = juce::Rectangle<float> (2134.0f * k, 194.0f * k, 760.0f * k, 422.0f * k).toNearestInt().reduced (1, 1);
+                auto lit = [&] (const juce::Image& im, bool outside) { int t = 0; for (int y = cell.getY(); y < cell.getBottom(); ++y) for (int x = cell.getX(); x < cell.getRight(); ++x)
+                    if (zone.contains (x, y) != outside && im.getPixelAt (x, y).getBrightness() > 0.45f) ++t; return t; };
+                for (auto* m : msgs)
+                {
+                    ae->showStatus (m);
+                    const auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                    const int out = lit (im, true), in = lit (im, false); ++n;
+                    if (out > 0 || in < 20) { std::printf ("NON  %d px, capture %d : %s (%d pixels dehors)\n", w, c, m, out); ++bad; }
+                    if (w == 747 || w == 1494) { juce::File o (arg (4) + juce::String (c) + "_" + juce::String (w) + "_" + juce::String (n).paddedLeft ('0', 4) + ".png"); o.deleteFile(); juce::FileOutputStream os (o);
+                        juce::PNGImageFormat().writeImageToStream (im.getClippedImage (cell.expanded (4, 2)), os); }
+                }
+            }
+        }
+        std::printf ("%d messages verifies, %d coupes\n", n, bad);
+        return bad;
+    }
     if (mode == "colours")
     {
         // colours <prefixe png> <capture> : menu « Glow intensity & Colour », nuancier (vrais clics), enregistrement, reouverture
