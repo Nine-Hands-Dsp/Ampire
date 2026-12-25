@@ -17,9 +17,7 @@ public:
     juce::PopupMenu buildContextMenu (int learnIdx = -1);   // menu clic droit (aussi pour l'outil de controle des menus)
     NineHandsWindow::HostLock hostLock;  // fenetre du DAW : jamais sous 60 %, jamais au-dela de 150 %
     NineHandsWindow::SizeKeeper sizeKeeper;   // la fenetre garde la taille par defaut choisie
-    int  getScaleIndex() const;          // 0, 1, 2 = 60 % / 75 % / 100 %  (-1 = taille libre)
-    void setScaleIndex (int idx);
-    void applyScaleIndex (int idx);
+    void setWindowWidth (int w);         // proportions gardees
     static int scaleWidth (int idx);     // largeur de la fenetre a chaque taille du menu
     static constexpr int numSizes = 3;
     AmpireProcessor& getProc() { return proc; }
