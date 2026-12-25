@@ -1,5 +1,11 @@
 # Ampire - historique des modifications
 
+## 1.5.3 (25 déc. 2026)
+- Taille par défaut de la fenêtre : elle est gardée dans tous les cas (projet rouvert, chaîne ou preset rappelé), et les fenêtres déjà ouvertes la suivent.
+- Réglages communs à toutes les fenêtres (taille par défaut, couleurs, dossiers) : ils ne peuvent plus se perdre.
+- Potards toujours nets en rotation (plus de flou).
+- Menus communs avec une majuscule à chaque mot.
+
 ## 1.5.2 (25 déc. 2026)
 - Écran : textes plus petits (environ 20 %), lignes plus aérées.
 - Écran : les messages longs ne sont plus coupés en bas ; messages GAIN et A2 LITE plus courts.

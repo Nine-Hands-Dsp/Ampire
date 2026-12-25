@@ -146,7 +146,7 @@ public:
 
     // ---------------------------------------------------------------- interface
     std::atomic<juce::uint32> accentColour { 0xffe9e7e1 };
-    std::atomic<int> uiScaleIdx { -1 };
+    std::atomic<int> uiScaleIdx { -1 };    // taille choisie au menu de cette instance (-1 = taille par defaut), pas enregistree avec le projet
     std::unique_ptr<NhdReaperHost> reaperHost;
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, cpuLoad { 0.0f };
     std::atomic<bool> clipIn { false }, clipOut { false };

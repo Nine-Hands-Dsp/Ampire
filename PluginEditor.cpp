@@ -1099,11 +1099,11 @@ private:
         juce::PopupMenu m;
         const auto inf = proc.getSlotInfo (s);
         m.addSectionHeader (juce::String ("Capture ") + (s == 0 ? "A" : "B"));
-        m.addItem (1, "Open library...");
-        m.addItem (2, "Load file...");
-        m.addItem (3, "Previous capture in folder", inf.loaded);
-        m.addItem (4, "Next capture in folder", inf.loaded);
-        m.addItem (5, "Show in folder", inf.loaded && juce::File (inf.meta.path).existsAsFile());
+        m.addItem (1, "Open Library...");
+        m.addItem (2, "Load File...");
+        m.addItem (3, "Previous Capture In Folder", inf.loaded);
+        m.addItem (4, "Next Capture In Folder", inf.loaded);
+        m.addItem (5, "Show In Folder", inf.loaded && juce::File (inf.meta.path).existsAsFile());
         m.addItem (6, "Favourite", inf.loaded, proc.library.isFavourite (inf.meta.path));
         m.addItem (7, "Clear", inf.loaded);
         if (inf.loaded) { m.addSeparator(); m.addItem (8, inf.meta.formatLine(), false); }
@@ -1126,15 +1126,15 @@ private:
         juce::PopupMenu m;
         const auto names = proc.getPresetNames();
         const auto cur = proc.getPresetName();
-        m.addItem (1, "Init (empty)");
+        m.addItem (1, "Init (Empty)");
         m.addSeparator();
         if (names.isEmpty()) m.addItem (2, "No preset saved yet", false);
         for (int i = 0; i < names.size(); ++i) m.addItem (100 + i, names[i], true, names[i] == cur);
         m.addSeparator();
-        m.addItem (3, "Save preset as...");
+        m.addItem (3, "Save Preset As...");
         m.addItem (4, "Save \"" + cur + "\"", cur.isNotEmpty());
         m.addItem (5, "Delete \"" + cur + "\"", cur.isNotEmpty());
-        m.addItem (6, "Open presets folder");
+        m.addItem (6, "Open Presets Folder");
         juce::Component::SafePointer<AmpireContent> sp (this);
         MenuStyle::styled (m, menuLookFor (this)).showMenuAsync (juce::PopupMenu::Options(), [sp, names, cur] (int r)
         {
@@ -1152,7 +1152,7 @@ private:
 
     void askPresetName()
     {
-        auto* aw = new juce::AlertWindow ("Save preset", "Preset name (captures and IR are saved inside the preset):", juce::MessageBoxIconType::NoIcon);
+        auto* aw = new juce::AlertWindow ("Save Preset", "Preset name (captures and IR are saved inside the preset):", juce::MessageBoxIconType::NoIcon);
         aw->addTextEditor ("name", proc.getPresetName().isNotEmpty() ? proc.getPresetName() : juce::String ("My rig"));
         if (auto* te = aw->getTextEditor ("name")) te->setLookAndFeel (menuLookFor (this));   // clic droit : menu standard du plugin
         aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
@@ -1365,7 +1365,7 @@ AmpireEditor::AmpireEditor (AmpireProcessor& p) : AudioProcessorEditor (&p), pro
     setResizeLimits (kWin, kWinH, (int) std::lround (kWin * 2.5f), (int) std::lround (kWinH * 2.5f));   // jusqu'a 150 %
     hostLock.setLimits (kWin, kWinH, (int) std::lround (kWin * 2.5f), (int) std::lround (kWinH * 2.5f));
     getConstrainer()->setFixedAspectRatio ((double) kVisW / (double) kVisH);
-    // taille choisie au menu pour ce projet, sinon celle de « Default size (new windows) »
+    // taille choisie au menu de cette instance, sinon celle de « Default size »
     applyScaleIndex (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), numSizes));
 }
 
@@ -1397,6 +1397,8 @@ void AmpireEditor::checkRenderer()
     if ((void*) getPeer() != lastPeer || juce::Time::getMillisecondCounter() - lastRendererCheck >= 1000)
         useSoftwareRenderer();
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getWidth(), [this] { return scaleWidth (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), numSizes)); },
+                     [this] (int) { applyScaleIndex (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), numSizes)); });
 }
 
 void AmpireEditor::resetRenderer()
@@ -1460,7 +1462,7 @@ void AmpireEditor::exportPresetFile()
             if (sp == nullptr) return;
             auto f = fc.getResult();
             if (f == juce::File()) return;
-            if (! f.hasFileExtension ("ampire")) f = f.withFileExtension ("ampire");
+            f = NineHandsSettings::withExtension (f, "ampire");
             sp->content->showStatus (sp->proc.exportPreset (f) ? "Preset exported: " + f.getFileName() : juce::String ("Export failed"));
         });
 }
@@ -1636,10 +1638,11 @@ void AmpireEditor::setScaleIndex (int idx)
     applyScaleIndex (idx < 0 ? WigaWindowSize::defaultIndex (JucePlugin_Name, numSizes) : idx);
 }
 
+int AmpireEditor::scaleWidth (int idx) { return (int) std::lround (kWin * kScales[juce::jlimit (0, numSizes - 1, idx)]); }
+
 void AmpireEditor::applyScaleIndex (int idx)
 {
-    idx = juce::jlimit (0, numSizes - 1, idx);
-    const int w = (int) std::lround (kWin * kScales[idx]);
+    const int w = scaleWidth (idx);
     setSize (w, ampireHeight (w) + (stackShown ? impulseHeight (w) : 0));
     hostLock.enforce();
 }
@@ -1671,11 +1674,11 @@ static void addSizeItems (juce::PopupMenu& m, juce::Component& c)
     juce::PopupMenu defSizes;
     for (int i = 0; i < AmpireEditor::numSizes; ++i)
     {
-        m.addItem (NineHandsWindow::idSize + i, juce::String (names[i]) + (i == def ? "  (default)" : ""), true, cur == i);
+        m.addItem (NineHandsWindow::idSize + i, juce::String (names[i]) + (i == def ? "  (Default)" : ""), true, cur == i);
         defSizes.addItem (NineHandsWindow::idDefault + i, names[i], true, i == def);
     }
     m.addSeparator();
-    m.addSubMenu ("Default size", defSizes);
+    m.addSubMenu ("Default Size", defSizes);
 }
 
 static bool handleSizeChoice (int r, juce::Component* c)
@@ -1693,7 +1696,7 @@ static bool handleSizeChoice (int r, juce::Component* c)
 
 static void addMidiItems (juce::PopupMenu& midi, AmpireProcessor& p)
 {
-    auto assign = [&p] (int i) { const auto a = p.learnAssignText (i); return a == "none" ? juce::String ("not assigned") : a; };
+    auto assign = [&p] (int i) { const auto a = p.learnAssignText (i); return a == "none" ? juce::String ("Not Assigned") : a; };
     midi.addSectionHeader ("MIDI Learn");
     for (int k = 0; k < AmpireProcessor::numLearn; ++k)
     {
@@ -1707,8 +1710,8 @@ static void addMidiItems (juce::PopupMenu& midi, AmpireProcessor& p)
                                 i == pw ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, p.learnTarget.load() == i);
     }
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", p.learnTarget.load() >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", p.learnTarget.load() >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
 }
 
 static bool handleLearnChoice (int r, AmpireProcessor* p)
@@ -1729,10 +1732,10 @@ static juce::PopupMenu buildControlMenu (AmpireProcessor& p, int learnIdx)
     juce::PopupMenu m;
     const juce::String name = p.learnName (learnIdx);
     const auto a = p.learnAssignText (learnIdx);
-    MenuStyle::header (m, MenuStyle::icoParams, name, "MIDI: " + (a == "none" ? juce::String ("not assigned") : a));
+    MenuStyle::header (m, MenuStyle::icoParams, name, "MIDI: " + (a == "none" ? juce::String ("Not Assigned") : a));
     m.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, p.learnTarget.load() == learnIdx);
     m.addItem (1100 + learnIdx, "Clear MIDI: " + name, a != "none");
-    m.addItem (1200, "Cancel MIDI learn", p.learnTarget.load() >= 0);
+    m.addItem (1200, "Cancel MIDI Learn", p.learnTarget.load() >= 0);
     return m;
 }
 
@@ -1769,61 +1772,61 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
         juce::PopupMenu loadM, saveM;
         const auto names = p->getPresetNames();
         const auto cur = p->getPresetName();
-        loadM.addItem (800, "Init (empty)");
+        loadM.addItem (800, "Init (Empty)");
         loadM.addSeparator();
         if (names.isEmpty()) loadM.addItem (899, "No preset saved yet", false);
         for (int i = 0; i < juce::jmin (names.size(), 99); ++i) loadM.addItem (900 + i, names[i], true, names[i] == cur);
         loadM.addSeparator();
-        NineHandsMenu::addItem (loadM, 806, "Import preset from file...", NineHandsMenu::icoLoad);
-        saveM.addItem (801, "Save preset as...");
-        saveM.addItem (802, cur.isNotEmpty() ? "Save \"" + cur + "\"" + (p->isPresetDirty() ? "  *" : "") : juce::String ("Save preset"), cur.isNotEmpty());
-        NineHandsMenu::addItem (saveM, 803, cur.isNotEmpty() ? "Delete \"" + cur + "\"" : juce::String ("Delete preset"), NineHandsMenu::icoClear, cur.isNotEmpty());
+        NineHandsMenu::addItem (loadM, 806, "Import Preset From File...", NineHandsMenu::icoLoad);
+        saveM.addItem (801, "Save Preset As...");
+        saveM.addItem (802, cur.isNotEmpty() ? "Save \"" + cur + "\"" + (p->isPresetDirty() ? "  *" : "") : juce::String ("Save Preset"), cur.isNotEmpty());
+        NineHandsMenu::addItem (saveM, 803, cur.isNotEmpty() ? "Delete \"" + cur + "\"" : juce::String ("Delete Preset"), NineHandsMenu::icoClear, cur.isNotEmpty());
         saveM.addSeparator();
-        saveM.addItem (805, "Export preset to file...");
-        saveM.addItem (804, "Open presets folder");
-        m.addSubMenu ("Load user preset", loadM);
-        m.addSubMenu ("Save user preset", saveM);
+        saveM.addItem (805, "Export Preset To File...");
+        saveM.addItem (804, "Open Presets Folder");
+        m.addSubMenu ("Load User Preset", loadM);
+        m.addSubMenu ("Save User Preset", saveM);
         m.addSeparator();
     }
     // Engine : anti-repliement, niveaux, entree, filtres, tone stack
     const int os = (int) std::lround (val ("oversample"));
     engine.addSectionHeader ("Engine");
     aaM.addSectionHeader ("quality");
-    NineHandsMenu::addItem (aaM, 30, "Off (low CPU load)", NineHandsMenu::icoDot, true, os == 0);
-    NineHandsMenu::addItem (aaM, 31, "2x (recommended)", NineHandsMenu::icoDot, true, os == 1);
-    NineHandsMenu::addItem (aaM, 32, "4x (high CPU load)", NineHandsMenu::icoDot, true, os == 2);
-    NineHandsMenu::addSubMenu (engine, "Anti-aliasing (oversampling)", aaM, NineHandsMenu::icoDot);
+    NineHandsMenu::addItem (aaM, 30, "Off (Low CPU Load)", NineHandsMenu::icoDot, true, os == 0);
+    NineHandsMenu::addItem (aaM, 31, "2x (Recommended)", NineHandsMenu::icoDot, true, os == 1);
+    NineHandsMenu::addItem (aaM, 32, "4x (High CPU Load)", NineHandsMenu::icoDot, true, os == 2);
+    NineHandsMenu::addSubMenu (engine, "Anti-Aliasing (Oversampling)", aaM, NineHandsMenu::icoDot);
     const int om = (int) std::lround (val ("outmode"));
-    outM.addItem (33, "Raw (capture as recorded)", true, om == 0);
-    outM.addItem (34, "Normalized (all captures at the same loudness)", true, om == 1);
-    outM.addItem (35, "Calibrated (dBu levels of the capture)", true, om == 2);
-    engine.addSubMenu ("Output level", outM);
-    calM.addItem (36, "Calibrate input to each capture", true, val ("calin") > 0.5f);
+    outM.addItem (33, "Raw (Capture As Recorded)", true, om == 0);
+    outM.addItem (34, "Normalized (All Captures At The Same Loudness)", true, om == 1);
+    outM.addItem (35, "Calibrated (dBu Levels Of The Capture)", true, om == 2);
+    engine.addSubMenu ("Output Level", outM);
+    calM.addItem (36, "Calibrate Input To Each Capture", true, val ("calin") > 0.5f);
     calM.addSeparator();
     const float cl = val ("callevel");
     const float levels[] = { 0.0f, 6.0f, 9.0f, 12.0f, 15.0f, 18.0f, 20.0f, 24.0f };
     for (int i = 0; i < 8; ++i) calM.addItem (40 + i, "Interface: 0 dBFS = +" + juce::String ((int) levels[i]) + " dBu", true, std::abs (cl - levels[i]) < 0.05f);
-    engine.addSubMenu ("Input calibration", calM);
+    engine.addSubMenu ("Input Calibration", calM);
     const int is = (int) std::lround (val ("inputsel"));
-    inM.addItem (50, "Left", true, is == 0); inM.addItem (51, "Right", true, is == 1); inM.addItem (52, "L + R (sum)", true, is == 2);
-    engine.addSubMenu ("Input channel", inM);
+    inM.addItem (50, "Left", true, is == 0); inM.addItem (51, "Right", true, is == 1); inM.addItem (52, "L + R (Sum)", true, is == 2);
+    engine.addSubMenu ("Input Channel", inM);
     engine.addSeparator();
     for (int i = 0; i < 7; ++i) lowM.addItem (10 + i, i == 0 ? juce::String ("Off") : juce::String (lows[i]) + " Hz", true, std::abs (val ("lowcut") - (float) lows[i]) < 1.0f);
     for (int i = 0; i < 7; ++i) highM.addItem (20 + i, i == 0 ? juce::String ("Off") : juce::String (highs[i] / 1000.0, 1).replace (".0", "") + " kHz", true, std::abs (val ("highcut") - (float) highs[i]) < 10.0f);
-    engine.addSubMenu ("High cut", highM);
-    engine.addSubMenu ("Low cut", lowM);
+    engine.addSubMenu ("High Cut", highM);
+    engine.addSubMenu ("Low Cut", lowM);
     engine.addSeparator();
     if (p->capInUse (capBass) && p->capInUse (capMiddle) && p->capInUse (capTreble))
-        engine.addItem (38, "Tone stack (replaced by the amp's own controls)", false, false);
-    else engine.addItem (38, "Tone stack (Bass / Middle / Treble)", true, val ("tonestack") > 0.5f);
+        engine.addItem (38, "Tone Stack (Replaced By The Amp's Own Controls)", false, false);
+    else engine.addItem (38, "Tone Stack (Bass / Middle / Treble)", true, val ("tonestack") > 0.5f);
     m.addSubMenu ("Settings", engine);
-    m.addItem (81, "MixForm on", true, val (mixform::kOn) > 0.5f);
+    m.addItem (81, "MixForm On", true, val (mixform::kOn) > 0.5f);
     m.addSeparator();
     addMidiItems (midi, *p);
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
     addSizeItems (sizeM, c);
-    m.addSubMenu ("Plugin size", sizeM);
+    m.addSubMenu ("Plugin Size", sizeM);
     {
         auto* edp = c.findParentComponentOfClass<AmpireEditor>();
         if (edp == nullptr) edp = dynamic_cast<AmpireEditor*> (&c);
@@ -1831,13 +1834,13 @@ static juce::PopupMenu buildGearMenu (juce::Component& c, AmpireProcessor* p)
         const char* glowNames[4] = { "Off", "25 %", "50 % (default)", "100 %" };
         const float glowVals[4] = { 0.0f, 0.5f, 1.0f, 1.6f };
         juce::PopupMenu colM, lgM;
-        NineHandsMenu::addItem (colM, 76, "Lit button colour...", NineHandsMenu::icoSettings);
+        NineHandsMenu::addItem (colM, 76, "Lit Button Colour...", NineHandsMenu::icoSettings);
         for (int i = 0; i < 4; ++i) NineHandsMenu::addItem (lgM, 77 + i, glowNames[i], i == 0 ? NineHandsMenu::icoDot : NineHandsMenu::icoSettings, true, std::abs (lg - glowVals[i]) < 0.01f);
-        colM.addSubMenu ("Lit button glow", lgM);
+        colM.addSubMenu ("Lit Button Glow", lgM);
         colM.addSeparator();
-        colM.addItem (70, "Meter LED colour...");
-        colM.addItem (71, "Meter LED colour (top)...");
-        m.addSubMenu ("Glow intensity & Colour", colM);
+        colM.addItem (70, "Meter LED Colour...");
+        colM.addItem (71, "Meter LED Colour (Top)...");
+        m.addSubMenu ("Glow Intensity & Colour", colM);
     }
     return m;
 }
